@@ -21,7 +21,7 @@ Inspired by [Immersive Portals](https://github.com/iPortalTeam/ImmersivePortalsM
 | 26.1.2    | Fabric, NeoForge |
 | 26.3      | Fabric, NeoForge |
 
-Requires [NightLib](https://github.com/nightsult/NightLib) and [Architectury API](https://modrinth.com/mod/architectury-api). On Fabric, also [Fabric API](https://modrinth.com/mod/fabric-api).
+Requires [NightLib](https://github.com/nightsult/NightLib) 1.4.0 or newer. On Fabric, also [Fabric API](https://modrinth.com/mod/fabric-api).
 
 ## Using the API
 
