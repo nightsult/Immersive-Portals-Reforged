@@ -1,0 +1,629 @@
+package net.night.ipreforged.client.dev;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.Screenshot;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.Difficulty;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LevelSettings;
+import net.minecraft.world.level.LightLayer;
+import net.minecraft.world.level.WorldDataConfiguration;
+import net.minecraft.world.level.levelgen.WorldOptions;
+import net.minecraft.world.level.levelgen.presets.WorldPresets;
+import net.night.ipreforged.Reforged;
+import net.night.ipreforged.bridge.ClientAccess;
+import net.night.ipreforged.bridge.Convert;
+import net.night.ipreforged.client.view.RemoteLevelManager;
+import net.night.ipreforged.client.view.PortalRenderer;
+import net.night.ipreforged.content.ReforgedContent;
+import net.night.ipreforged.core.geom.Rect2D;
+import net.night.ipreforged.core.math.Vec3D;
+import net.night.ipreforged.core.portal.PortalFlags;
+import net.night.ipreforged.core.portal.PortalSnapshot;
+import net.night.ipreforged.portal.PortalLightBlock;
+import net.night.ipreforged.portal.PortalEntity;
+import net.night.ipreforged.server.NetherPortalHandler;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Comparator;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.stream.Stream;
+//? if <1.21.2 {
+import net.minecraft.world.level.GameRules;
+//?}
+
+public final class DevSmokeTest {
+
+    private static final String SCENARIO = System.getProperty("ipreforged.devtest", "false");
+    private static final boolean WATCH = SCENARIO.equals("watch");
+    private static final boolean ENABLED = !SCENARIO.equals("false") && !WATCH;
+    private static boolean shotAfterSwitch;
+    private static final boolean MOBPONG = SCENARIO.equals("mobpong");
+    private static final boolean QUICKPONG = SCENARIO.equals("quickpong");
+    private static final boolean STRIP = SCENARIO.equals("strip");
+    private static final boolean NETHERPONG = SCENARIO.equals("netherpong") || MOBPONG || QUICKPONG || STRIP;
+    private static final boolean NETHER = SCENARIO.equals("nether") || NETHERPONG;
+    private static final boolean RETURN = SCENARIO.equals("return");
+    private static final boolean RESUME = SCENARIO.equals("resume");
+    private static final boolean WALK = SCENARIO.equals("walk");
+    private static final boolean INSIDE = SCENARIO.equals("inside");
+    private static final int SWEEP = 72;
+    private static int sweepTicks;
+    private static final boolean TO_OVERWORLD = RETURN || RESUME || WALK || INSIDE;
+    private static final boolean FRAME = NETHER || TO_OVERWORLD;
+    private static final boolean PINGPONG = SCENARIO.equals("pingpong") || NETHERPONG;
+    private static final int CROSSINGS = STRIP ? 6 : 40;
+    private static final int STOP = 7;
+
+    private static int crossings;
+    private static int sinceCrossing;
+    private static int direction = 1;
+    private static boolean flipPending;
+    private static Level lastLevel;
+
+    private static int stage;
+    private static int ticks;
+    private static int life;
+    private static boolean pausedOnLostFocus = true;
+    private static final Set<String> screensDuringCrossing = new LinkedHashSet<>();
+
+    private DevSmokeTest() {
+    }
+
+    public static boolean enabled() {
+        return ENABLED;
+    }
+
+    public static void firstFrameAfterTravel(Minecraft mc) {
+        if (ENABLED && !shotAfterSwitch) {
+            shotAfterSwitch = true;
+            shot(mc, "ipr-devtest-3-first-frame-after-switch.png");
+        }
+    }
+
+    public static void tick(Minecraft mc) {
+        if (!ENABLED) {
+            return;
+        }
+        ticks++;
+        if (++life % 100 == 0) {
+            Runtime rt = Runtime.getRuntime();
+            log("heartbeat (stage " + stage + ", heap " + ((rt.totalMemory() - rt.freeMemory()) >> 20) + "/"
+                + (rt.maxMemory() >> 20) + " MB)");
+        }
+        switch (stage) {
+            case 0 -> {
+                boolean idle = mc.level == null && !ClientAccess.overlayShown(mc) && ClientAccess.screen(mc) != null;
+                if (!idle) {
+                    ticks = 0;
+                } else if (ticks > 40) {
+                    mc.options.onboardAccessibility = false;
+                    pausedOnLostFocus = mc.options.pauseOnLostFocus;
+                    mc.options.pauseOnLostFocus = false;
+                    if (RESUME) {
+                        resumeWorld(mc);
+                    } else {
+                        log("creating test world (screen: " + ClientAccess.screen(mc).getClass().getSimpleName() + ")");
+                        createWorld(mc);
+                        next();
+                    }
+                }
+            }
+            case 1 -> {
+                if (mc.level != null && mc.player != null && ClientAccess.screen(mc) == null && ticks > 80) {
+                    log("in world at " + mc.player.position());
+                    RpcClientTest.start();
+                    command(mc, "time set day");
+                    command(mc, "weather clear");
+                    //? if >=1.21.2 {
+                    /*command(mc, "gamerule advance_time false");
+                    command(mc, "gamerule advance_weather false");
+                    *///?} else {
+                    command(mc, "gamerule doDaylightCycle false");
+                    command(mc, "gamerule doWeatherCycle false");
+                    //?}
+                    if (RETURN || WALK || INSIDE || (RESUME && mc.level.dimension() != Level.NETHER)) {
+                        command(mc, "execute in minecraft:the_nether run tp @s 0 100 0 0 0");
+                    } else if (RESUME) {
+                        mc.player.setYRot(0.0F);
+                        mc.player.setXRot(0.0F);
+                    } else {
+                        command(mc, "tp @s ~ 200 ~ 0 0");
+                    }
+                    next();
+                }
+            }
+            case 2 -> {
+                boolean ready = TO_OVERWORLD
+                    ? mc.level.dimension() == Level.NETHER && ClientAccess.screen(mc) == null && ticks > 60
+                    : mc.player.getY() > 190;
+                if (ready && (WALK || INSIDE)) {
+                    fly(mc);
+                    command(mc, "fill ~-3 ~-1 ~-3 ~4 ~-1 ~7 netherrack");
+                    command(mc, "fill ~-3 ~ ~-3 ~4 ~5 ~7 air");
+                    command(mc, "fill ~-1 ~-1 ~2 ~2 ~4 ~2 obsidian");
+                    command(mc, "fill ~ ~ ~2 ~1 ~3 ~2 air");
+                    command(mc, "setblock ~ ~ ~2 fire");
+                    next();
+                } else if (ready) {
+                    fly(mc);
+                    if (TO_OVERWORLD) {
+                        command(mc, "fill ~-2 ~-3 ~-3 ~3 ~4 ~6 air");
+                    }
+                    if (FRAME) {
+                        command(mc, "fill ~-1 ~-2 ~2 ~2 ~3 ~2 obsidian");
+                        command(mc, "fill ~ ~-1 ~2 ~1 ~2 ~2 air");
+                        command(mc, "setblock ~ ~-1 ~2 fire");
+                    } else {
+                        command(mc, "ipr make 3 4 minecraft:the_end 0 80 0 true true");
+                    }
+                    next();
+                } else if (ticks > 200) {
+                    log("FAILED: teleport to open air did not happen");
+                    stage = STOP;
+                    ticks = 0;
+                }
+            }
+            case 3 -> {
+                if (MOBPONG && ticks == 100) {
+                    summonCrowds(mc);
+                }
+                if (!(WALK || INSIDE)) {
+                    fly(mc);
+                } else {
+                    if (ticks == 20) {
+                        mc.player.getAbilities().flying = false;
+                        mc.player.onUpdateAbilities();
+                    }
+                    mc.player.setDeltaMovement(0, mc.player.getDeltaMovement().y, 0);
+                    if (ticks == 120) {
+                        changeFarSide(mc);
+                    } else if (ticks == 240) {
+                        checkFarSide(mc);
+                    }
+                }
+                if (ticks > 300) {
+                    log("before crossing: remote levels=" + RemoteLevelManager.count() + ", views last frame=" + PortalRenderer.viewsLastFrame()
+                        + ", portals nearby=" + portalsNearby(mc));
+                    if (FRAME) {
+                        log("light here: " + portalLight(mc));
+                    }
+                    shot(mc, "ipr-devtest-1-portal.png");
+                    next();
+                }
+            }
+            case 4 -> {
+                if (INSIDE) {
+                    insideSweep(mc);
+                    return;
+                }
+                if (PINGPONG) {
+                    pingPong(mc);
+                    return;
+                }
+                if (!WALK) {
+                    fly(mc);
+                }
+                if (ClientAccess.screen(mc) != null) {
+                    screensDuringCrossing.add(ClientAccess.screen(mc).getClass().getSimpleName());
+                }
+                if (mc.level.dimension() == (TO_OVERWORLD ? Level.OVERWORLD : NETHER ? Level.NETHER : Level.END)) {
+                    log("crossed into " + Convert.dimensionId(mc.level.dimension()) + " at " + mc.player.position()
+                        + ", chunks ready there: " + mc.level.getChunkSource().getLoadedChunksCount());
+                    log(screensDuringCrossing.isEmpty() ? "seamless: no screen shown while crossing"
+                        : "FAILED: screens shown while crossing: " + screensDuringCrossing);
+                    next();
+                } else if (ticks <= 60) {
+                    mc.player.setDeltaMovement(0, mc.player.getDeltaMovement().y, WALK ? 0.05 : 0.25);
+                } else if (ticks > 400) {
+                    log("FAILED: did not cross (now in " + Convert.dimensionId(mc.level.dimension())
+                        + " at " + mc.player.position() + ")");
+                    stage = STOP;
+                    ticks = 0;
+                }
+            }
+            case 5 -> {
+                if (WALK && sweepTicks < 2 * SWEEP + 4) {
+                    sweepTicks++;
+                    double step = sweepTicks > SWEEP && sweepTicks <= SWEEP + 4 ? 0.025 : 0.0;
+                    mc.player.setDeltaMovement(0, mc.player.getDeltaMovement().y, step);
+                    mc.player.setYRot(sweepTicks * (360.0F / SWEEP));
+                    mc.player.setXRot(sweepTicks % 3 == 0 ? 30.0F : sweepTicks % 3 == 1 ? -30.0F : 0.0F);
+                    if (sweepTicks == 2 * SWEEP + 4) {
+                        log("camera sweep at the portal done (" + sweepTicks + " frames)");
+                        mc.player.setYRot(0.0F);
+                        mc.player.setXRot(0.0F);
+                    }
+                    ticks = 0;
+                    return;
+                }
+                if (!WALK) {
+                    fly(mc);
+                }
+                double push = ticks <= 6 ? 0.25 : 0.0;
+                mc.player.setDeltaMovement(0, mc.player.getDeltaMovement().y, push);
+                if (WALK && ticks == 5) {
+                    shot(mc, "ipr-devtest-4-ahead-later.png");
+                }
+                if (ticks == 10) {
+                    mc.player.setYRot(180.0F);
+                    mc.player.setXRot(0.0F);
+                }
+                if (ticks > 60) {
+                    log("after crossing: remote levels=" + RemoteLevelManager.count() + ", views last frame=" + PortalRenderer.viewsLastFrame()
+                        + ", portals nearby=" + portalsNearby(mc));
+                    shot(mc, "ipr-devtest-2-way-back.png");
+                    if (FRAME) {
+                        log("light there: " + portalLight(mc));
+                        command(mc, "fill ~-4 ~-4 ~-4 ~4 ~4 ~4 air replace obsidian");
+                    }
+                    next();
+                }
+            }
+            case 6 -> {
+                if (!FRAME) {
+                    next();
+                } else if (ticks > 60) {
+                    int left = portalsNearby(mc);
+                    log(left == 0 ? "frame broken: the portal is gone" : "FAILED: frame broken but " + left + " portal(s) remain");
+                    int lights = gateLightsNearby(mc);
+                    log(lights == 0 ? "frame broken: its light is gone" : "FAILED: frame broken but " + lights + " light block(s) remain");
+                    if (RETURN) {
+                        log("holding the client thread for 10 s (stall watchdog check)");
+                        try {
+                            Thread.sleep(10_000L);
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                        }
+                    }
+                    next();
+                }
+            }
+            case 7 -> {
+                if (ticks == 1) {
+                    command(mc, "nightlib info " + Reforged.MOD_ID);
+                }
+                if (ticks > (PINGPONG ? 70 : 20)) {
+                    RpcClientTest.finish();
+                    log("done, stopping the client");
+                    mc.options.pauseOnLostFocus = pausedOnLostFocus;
+                    mc.stop();
+                    next();
+                }
+            }
+            default -> {
+            }
+        }
+    }
+
+    private static void createWorld(Minecraft mc) {
+        String name = "ipr-devtest-" + System.currentTimeMillis();
+        WorldOptions options = new WorldOptions(20261126L, false, false);
+        //? if >=1.21.2 {
+        /*LevelSettings settings = new LevelSettings("ipr-devtest", GameType.CREATIVE,
+            new LevelSettings.DifficultySettings(Difficulty.PEACEFUL, false, false), true, WorldDataConfiguration.DEFAULT);
+        mc.createWorldOpenFlows().createFreshLevel(name, settings, options, WorldPresets::createNormalWorldDimensions, ClientAccess.screen(mc));
+        *///?} elif =1.21.1 {
+        LevelSettings settings = new LevelSettings("ipr-devtest", GameType.CREATIVE, false, Difficulty.PEACEFUL,
+            true, new GameRules(), WorldDataConfiguration.DEFAULT);
+        mc.createWorldOpenFlows().createFreshLevel(name, settings, options, WorldPresets::createNormalWorldDimensions, ClientAccess.screen(mc));
+        //?} else {
+        /*LevelSettings settings = new LevelSettings("ipr-devtest", GameType.CREATIVE, false, Difficulty.PEACEFUL,
+            true, new GameRules(), WorldDataConfiguration.DEFAULT);
+        mc.createWorldOpenFlows().createFreshLevel(name, settings, options, WorldPresets::createNormalWorldDimensions);
+        *///?}
+    }
+
+    private static void pingPong(Minecraft mc) {
+        fly(mc);
+        if (lastLevel == null) {
+            lastLevel = mc.level;
+            mc.player.setYRot(0.0F);
+        }
+        if (mc.level != lastLevel) {
+            lastLevel = mc.level;
+            crossings++;
+            sinceCrossing = 0;
+            flipPending = true;
+            if (crossings % 10 == 0) {
+                log("ping-pong: " + crossings + " crossings, now in " + Convert.dimensionId(mc.level.dimension())
+                    + ", remote levels=" + RemoteLevelManager.count() + ", views last frame=" + PortalRenderer.viewsLastFrame());
+            }
+            if (crossings >= CROSSINGS) {
+                mc.player.setDeltaMovement(0, mc.player.getDeltaMovement().y, 0);
+                log(screensDuringCrossing.isEmpty() ? "ping-pong done: " + crossings + " seamless crossings"
+                    : "FAILED: screens shown while crossing: " + screensDuringCrossing);
+                stage = STOP;
+                ticks = 0;
+                return;
+            }
+        }
+        if (ClientAccess.screen(mc) != null) {
+            screensDuringCrossing.add(ClientAccess.screen(mc).getClass().getSimpleName());
+        }
+        sinceCrossing++;
+        if (flipPending && sinceCrossing > (QUICKPONG ? 0 : 6)) {
+            flipPending = false;
+            direction = -direction;
+            mc.player.setYRot(direction > 0 ? 0.0F : 180.0F);
+        }
+        mc.player.setDeltaMovement(0, mc.player.getDeltaMovement().y, 0.25 * direction);
+        if (sinceCrossing > 200) {
+            log("FAILED: ping-pong stuck after " + crossings + " crossings in " + Convert.dimensionId(mc.level.dimension())
+                + " at " + mc.player.position());
+            stage = STOP;
+            ticks = 0;
+        }
+    }
+
+    private static final double[] INSIDE_DISTANCES = {0.3, 0.07, 0.045, 0.025, 0.01, 0.003};
+    private static final float[] INSIDE_TURNS = {-85, -65, -45, -25, -10, 0, 10, 25, 45, 65, 85};
+    private static final float[] INSIDE_PITCHES = {0, 35};
+    private static final double[] INSIDE_SIDES = {0.0, 0.7};
+    private static final int INSIDE_HOLD = 3;
+    private static PortalSnapshot insidePortal;
+    private static int insidePose = -1;
+    private static int insideHold;
+    private static boolean guiWasHidden;
+    private static String insideName;
+
+    private static void insideSweep(Minecraft mc) {
+        if (insidePortal == null) {
+            Vec3D eye = Convert.vec(mc.player.getEyePosition());
+            String here = Convert.dimensionId(mc.level.dimension());
+            for (PortalEntity entity : mc.level.getEntitiesOfClass(PortalEntity.class, mc.player.getBoundingBox().inflate(8.0))) {
+                PortalSnapshot s = entity.snapshot();
+                if (s != null && s.isInFront(eye) && !s.targetDimension().equals(here)
+                    && (insidePortal == null || s.distanceTo(eye) < insidePortal.distanceTo(eye))) {
+                    insidePortal = s;
+                }
+            }
+            if (insidePortal == null) {
+                log("FAILED: no portal in front to stand in");
+                stage = STOP;
+                ticks = 0;
+                return;
+            }
+            guiWasHidden = ClientAccess.hudHidden(mc);
+            ClientAccess.setHudHidden(mc, true);
+            fly(mc);
+        }
+        mc.player.setDeltaMovement(0, 0, 0);
+        if (insideHold > 0) {
+            if (--insideHold == 0) {
+                shot(mc, insideName);
+            }
+            return;
+        }
+        int poses = INSIDE_DISTANCES.length * INSIDE_TURNS.length * INSIDE_PITCHES.length * INSIDE_SIDES.length;
+        if (++insidePose >= poses) {
+            ClientAccess.setHudHidden(mc, guiWasHidden);
+            log("inside: " + poses + " poses done");
+            stage = STOP;
+            ticks = 0;
+            return;
+        }
+        int k = insidePose;
+        double side = INSIDE_SIDES[k % INSIDE_SIDES.length];
+        k /= INSIDE_SIDES.length;
+        float pitch = INSIDE_PITCHES[k % INSIDE_PITCHES.length];
+        k /= INSIDE_PITCHES.length;
+        float turn = INSIDE_TURNS[k % INSIDE_TURNS.length];
+        k /= INSIDE_TURNS.length;
+        double distance = INSIDE_DISTANCES[k];
+
+        PortalSnapshot p = insidePortal;
+        Rect2D b = p.shape().bounds();
+        Vec3D eye = p.frame().toWorld((b.minU() + b.maxU()) / 2.0 + side, b.minV() + mc.player.getEyeHeight(), 0)
+            .addScaled(p.plane().normal(), distance);
+        double feetY = eye.y() - mc.player.getEyeHeight();
+        mc.player.setPos(eye.x(), feetY, eye.z());
+        mc.player.xo = eye.x();
+        mc.player.yo = feetY;
+        mc.player.zo = eye.z();
+        mc.player.xOld = eye.x();
+        mc.player.yOld = feetY;
+        mc.player.zOld = eye.z();
+        Vec3D in = p.plane().normal().negate();
+        float yaw = (float) Math.toDegrees(Math.atan2(-in.x(), in.z())) + turn;
+        mc.player.setYRot(yaw);
+        mc.player.setXRot(pitch);
+        mc.player.yRotO = yaw;
+        mc.player.xRotO = pitch;
+        mc.player.yHeadRot = yaw;
+        mc.player.yHeadRotO = yaw;
+        mc.player.yBodyRot = yaw;
+        mc.player.yBodyRotO = yaw;
+
+        double yawRad = Math.toRadians(yaw);
+        double pitchRad = Math.toRadians(pitch);
+        Vec3D look = new Vec3D(-Math.sin(yawRad) * Math.cos(pitchRad), -Math.sin(pitchRad), Math.cos(yawRad) * Math.cos(pitchRad));
+        double towards = -look.dot(p.plane().normal());
+        boolean through = towards > 1.0e-9 && p.projectsInside(eye.addScaled(look, p.plane().signedDistance(eye) / towards));
+        insideName = String.format(java.util.Locale.ROOT, "ipr-inside-d%04d-t%+03d-p%02d-s%02d.png",
+            Math.round(distance * 10000), (int) turn, (int) pitch, Math.round(side * 10));
+        log(String.format(java.util.Locale.ROOT, "inside pose %d: %.4f from the surface, turned %+.0f, pitch %.0f, %.1f aside; middle %s (%s)",
+            insidePose, p.plane().signedDistance(eye), turn, pitch, side, through ? "through the opening" : "beside or away", insideName));
+        insideHold = INSIDE_HOLD;
+    }
+
+    private static void summonCrowds(Minecraft mc) {
+        for (PortalEntity portal : mc.level.getEntitiesOfClass(PortalEntity.class, mc.player.getBoundingBox().inflate(16.0))) {
+            PortalSnapshot s = portal.snapshot();
+            if (s == null || !s.isInFront(Convert.vec(mc.player.getEyePosition()))) {
+                continue;
+            }
+            Rect2D b = s.shape().bounds();
+            double centreU = (b.minU() + b.maxU()) / 2.0;
+            for (int i = 0; i < 40; i++) {
+                double side = i % 2 == 0 ? -1.0 : 1.0;
+                double u = centreU + side * (b.width() / 2.0 + 2.0 + (i / 2 % 4) * 1.2);
+                double depth = (i / 8) * 1.5 - 3.0;
+                Vec3D here = s.frame().toWorld(u, b.minV() + 0.1, depth);
+                Vec3D there = s.warp().applyPoint(here);
+                command(mc, String.format(java.util.Locale.ROOT,
+                    "summon minecraft:pig %.1f %.1f %.1f {NoAI:1b,PersistenceRequired:1b,Invulnerable:1b}",
+                    here.x(), here.y(), here.z()));
+                command(mc, String.format(java.util.Locale.ROOT,
+                    "execute in %s run summon minecraft:zombified_piglin %.1f %.1f %.1f {NoAI:1b,PersistenceRequired:1b,Invulnerable:1b}",
+                    s.targetDimension(), there.x(), there.y(), there.z()));
+            }
+            log("summoned 40 mobs on each side of the portal");
+            return;
+        }
+        log("FAILED: no portal in front to put the crowds around");
+    }
+
+    private static PortalSnapshot farPortal;
+    private static BlockPos farBlock;
+
+    private static void changeFarSide(Minecraft mc) {
+        for (PortalEntity portal : mc.level.getEntitiesOfClass(PortalEntity.class, mc.player.getBoundingBox().inflate(16.0))) {
+            PortalSnapshot s = portal.snapshot();
+            if (s == null || !s.isInFront(Convert.vec(mc.player.getEyePosition()))) {
+                continue;
+            }
+            Rect2D b = s.shape().bounds();
+            Vec3D centre = s.warp().applyPoint(s.frame().toWorld((b.minU() + b.maxU()) / 2.0, (b.minV() + b.maxV()) / 2.0, 0.0));
+            Vec3D at = centre.addScaled(s.warp().applyDirection(s.frame().normal()).negate(), 3.0);
+            farPortal = s;
+            farBlock = BlockPos.containing(at.x(), at.y(), at.z());
+            command(mc, "execute in " + s.targetDimension() + " run setblock " + farBlock.getX() + " " + farBlock.getY() + " "
+                + farBlock.getZ() + " minecraft:gold_block");
+            log("placed a gold block on the far side at " + farBlock.toShortString());
+            Vec3D behind = centre.addScaled(s.warp().applyDirection(s.frame().normal()), 1.0);
+            BlockPos behindBlock = BlockPos.containing(behind.x(), behind.y(), behind.z());
+            command(mc, "execute in " + s.targetDimension() + " run setblock " + behindBlock.getX() + " " + behindBlock.getY() + " "
+                + behindBlock.getZ() + " minecraft:red_concrete");
+            log("placed a red block right behind the far side's exit at " + behindBlock.toShortString() + " (must never show through the portal)");
+            return;
+        }
+        log("FAILED: no portal in front to change the far side of");
+    }
+
+    private static void checkFarSide(Minecraft mc) {
+        if (farPortal == null) {
+            return;
+        }
+        RemoteLevelManager.RemoteWorld far = RemoteLevelManager.get(farPortal.targetDimension());
+        if (far == null && Convert.dimensionId(mc.level.dimension()).equals(farPortal.targetDimension())) {
+            log("far side check skipped: the player went through before it (moved by hand?)");
+            return;
+        }
+        boolean seen = far != null && far.level().getBlockState(farBlock).is(Blocks.GOLD_BLOCK);
+        log(seen ? "far side change reached the client (forwarded, chunk not resent)"
+            : "FAILED: far side change did not reach the client's level of " + farPortal.targetDimension());
+    }
+
+    private static void resumeWorld(Minecraft mc) {
+        String newest = newestTestWorld(mc);
+        if (newest == null) {
+            log("FAILED: no test world to resume (run the \"nether\" scenario first)");
+            stage = STOP;
+            ticks = 0;
+            return;
+        }
+        log("resuming test world " + newest);
+        //? if >=1.21 {
+        mc.createWorldOpenFlows().openWorld(newest, () -> log("FAILED: opening " + newest + " was cancelled"));
+        //?} else {
+        /*mc.createWorldOpenFlows().loadLevel(ClientAccess.screen(mc), newest);
+        *///?}
+        next();
+    }
+
+    private static String newestTestWorld(Minecraft mc) {
+        try (Stream<Path> dirs = Files.list(mc.getLevelSource().getBaseDir())) {
+            return dirs.map(dir -> dir.getFileName().toString()).filter(name -> name.startsWith("ipr-devtest-"))
+                .max(Comparator.naturalOrder()).orElse(null);
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    private static int portalsNearby(Minecraft mc) {
+        return mc.level.getEntitiesOfClass(PortalEntity.class, mc.player.getBoundingBox().inflate(16.0)).size();
+    }
+
+    private static String portalLight(Minecraft mc) {
+        PortalEntity gate = null;
+        for (PortalEntity p : mc.level.getEntitiesOfClass(PortalEntity.class, mc.player.getBoundingBox().inflate(16.0))) {
+            if (p.spec() != null && p.snapshot() != null && PortalFlags.has(p.spec().flags(), PortalFlags.FRAME_BOUND)
+                && (gate == null || p.distanceToSqr(mc.player) < gate.distanceToSqr(mc.player))) {
+                gate = p;
+            }
+        }
+        if (gate == null) {
+            return "FAILED: no lit frame nearby";
+        }
+        List<BlockPos> cells = NetherPortalHandler.openingCells(gate.snapshot());
+        int lit = 0;
+        int darkest = Integer.MAX_VALUE;
+        for (BlockPos pos : cells) {
+            if (mc.level.getBlockState(pos).is(ReforgedContent.portalLight())) {
+                lit++;
+            }
+            darkest = Math.min(darkest, mc.level.getBrightness(LightLayer.BLOCK, pos));
+        }
+        String counts = lit + " of " + cells.size() + " cells of the opening hold the light, block light there at least " + darkest;
+        if (lit == cells.size() && !cells.isEmpty() && darkest >= PortalLightBlock.GLOW) {
+            return counts;
+        }
+        StringBuilder dark = new StringBuilder();
+        var server = mc.getSingleplayerServer();
+        var serverLevel = server == null ? null : server.getLevel(mc.level.dimension());
+        for (BlockPos pos : cells) {
+            int client = mc.level.getBrightness(LightLayer.BLOCK, pos);
+            if (client < PortalLightBlock.GLOW) {
+                dark.append(dark.length() == 0 ? "" : ", ").append(pos.toShortString()).append(": client ").append(client)
+                    .append(", server ").append(serverLevel == null ? "?" : String.valueOf(serverLevel.getBrightness(LightLayer.BLOCK, pos)));
+            }
+        }
+        return "FAILED: " + counts + (dark.length() == 0 ? "" : " (" + dark + ")");
+    }
+
+    private static int gateLightsNearby(Minecraft mc) {
+        BlockPos c = mc.player.blockPosition();
+        int count = 0;
+        for (BlockPos pos : BlockPos.betweenClosed(c.offset(-8, -8, -8), c.offset(8, 8, 8))) {
+            if (mc.level.getBlockState(pos).is(ReforgedContent.portalLight())) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private static void next() {
+        stage++;
+        ticks = 0;
+    }
+
+    private static void fly(Minecraft mc) {
+        if (!mc.player.getAbilities().flying) {
+            mc.player.getAbilities().flying = true;
+            mc.player.onUpdateAbilities();
+        }
+    }
+
+    private static void command(Minecraft mc, String command) {
+        mc.player.connection.sendCommand(command);
+    }
+
+    private static void shot(Minecraft mc, String name) {
+        //? if >=1.21.2 {
+        /*Screenshot.grab(mc.gameDirectory, name, ClientAccess.mainTarget(mc), 1, message -> log("screenshot: " + message.getString()));
+        *///?} else {
+        Screenshot.grab(mc.gameDirectory, name, ClientAccess.mainTarget(mc), message -> log("screenshot: " + message.getString()));
+        //?}
+    }
+
+    private static void log(String message) {
+        Reforged.LOG.info("[devtest] {}", message);
+    }
+}

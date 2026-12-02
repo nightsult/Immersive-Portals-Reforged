@@ -1,0 +1,41 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "net.night.ipreforged.mixin",
+  "plugin": "net.night.ipreforged.compat.CompatMixinPlugin",
+  "compatibilityLevel": "${java}",
+  "mixins": [
+    "PlayerChunkSenderMixin",
+    "ChunkHolderMixin",
+    "EntityInvoker",
+    "BaseFireBlockMixin",
+    "TeleportAwaitAccessor",
+    "ServerListenerAccessor",
+    "ServerPlayerAccess",
+    "ServerGamePacketListenerMixin"
+  ],
+  "client": [
+    "client.AbstractClientPlayerAccessor",
+    "client.ClientPacketListenerAccessor",
+    "client.ChunkCompileLimiterMixin",
+    "client.FrameCrossingMixin",
+    "client.FrustumMixin",
+    "client.GameRendererFogAccess",
+    "client.GameRendererTargetAccess",
+    "client.GameRendererViewHookMixin",
+    "client.LevelExtractorAccess",
+    "client.LevelRendererStateAccessor",
+    "client.LightmapAccess",
+    "client.LightmapCameraMixin",
+    "client.LevelRendererViewMixin",
+    "client.UberGpuBufferMixin",
+    "client.MinecraftAccessor",
+    "client.ClientPacketListenerMixin",
+    "client.RenderPipelinesInvoker",
+    "client.SectionBuilderLimitMixin",
+    "client.TickCrossingMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

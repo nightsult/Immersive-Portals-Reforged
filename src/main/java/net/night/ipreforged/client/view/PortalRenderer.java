@@ -1,0 +1,961 @@
+package net.night.ipreforged.client.view;
+
+//? if <1.21.2 {
+import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.blaze3d.pipeline.TextureTarget;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.BufferBuilder;
+import com.mojang.blaze3d.vertex.BufferUploader;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.Tesselator;
+import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.blaze3d.vertex.VertexSorting;
+import net.minecraft.client.Camera;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.LightTexture;
+import net.minecraft.client.renderer.ShaderInstance;
+import net.minecraft.client.renderer.culling.Frustum;
+import net.minecraft.world.phys.Vec3;
+import net.night.ipreforged.Reforged;
+import net.night.ipreforged.api.client.RenderViews;
+import net.night.ipreforged.api.client.ViewInfo;
+import net.night.ipreforged.bridge.Convert;
+import net.night.ipreforged.client.LevelScope;
+import net.night.ipreforged.client.dev.CrossingStats;
+import net.night.ipreforged.core.geom.Rect2D;
+import net.night.ipreforged.core.math.LookAngles;
+import net.night.ipreforged.core.math.Quat;
+import net.night.ipreforged.core.math.Vec3D;
+import net.night.ipreforged.core.math.Warp;
+import net.night.ipreforged.core.plan.PortalSource;
+import net.night.ipreforged.core.plan.ViewPlanner;
+import net.night.ipreforged.core.portal.PortalFlags;
+import net.night.ipreforged.core.portal.PortalSnapshot;
+import net.night.ipreforged.mixin.client.LightmapAccess;
+import net.night.ipreforged.mixin.client.MinecraftAccessor;
+import net.night.ipreforged.portal.PortalEntity;
+import org.joml.Matrix4f;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
+import org.joml.Vector4f;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+//? if =1.21.1 {
+import net.minecraft.client.DeltaTracker;
+import org.joml.Matrix4fStack;
+//?} else {
+/*import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.Util;
+import org.joml.Matrix3f;
+*///?}
+
+public final class PortalRenderer {
+
+    private static final ViewPlanner.Settings PLAN = new ViewPlanner.Settings(1, 4, 160, 64, 0.0, 0.0);
+    private static final int GL_LEQUAL = 0x0203;
+
+    private static ShaderInstance portalShader;
+    private static TextureTarget viewTarget;
+    private static final ViewCamera VIEW_CAMERA = new ViewCamera();
+    private static boolean warnedNoShader;
+    private static int viewsLastFrame;
+    private static boolean loggedFirstView;
+    private static boolean loggedFirstCloseUp;
+    private static long closeUps;
+    //? if =1.21.1 {
+    private static DeltaTracker frameDelta;
+    //?}
+
+    private PortalRenderer() {
+    }
+
+    public static int viewsLastFrame() {
+        return viewsLastFrame;
+    }
+
+    public static long closeUpCount() {
+        return closeUps;
+    }
+
+    public static void setShader(ShaderInstance shader) {
+        portalShader = shader;
+    }
+
+    //? if =1.21.1 {
+    public static void render(Camera camera, Matrix4f projection, DeltaTracker delta, Frustum frustum) {
+        frameDelta = delta;
+        renderViews(camera, projection, delta.getGameTimeDeltaPartialTick(true), frustum);
+    }
+    //?} else {
+    /*public static void render(Camera camera, Matrix4f projection, float partialTick, Frustum frustum) {
+        renderViews(camera, projection, partialTick, frustum);
+    }
+    *///?}
+
+    private static void renderViews(Camera camera, Matrix4f projection, float partialTick, Frustum frustum) {
+        if (RenderViews.isRenderingPortalView() || LevelScope.active()) {
+            return;
+        }
+        CrossingStats.frame();
+        long started = System.nanoTime();
+        try {
+            drawViews(camera, projection, partialTick, frustum);
+        } finally {
+            long took = System.nanoTime() - started;
+            CrossingStats.viewsTook(took);
+            Reforged.PROFILER.record("views", took);
+        }
+    }
+
+    private static void drawViews(Camera camera, Matrix4f projection, float partialTick, Frustum frustum) {
+        Matrix4f viewRotation = new Matrix4f().rotation(cameraOrientation(camera).conjugate());
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null || mc.player == null) {
+            return;
+        }
+        if (portalShader == null) {
+            if (!warnedNoShader) {
+                warnedNoShader = true;
+                Reforged.LOG.warn("Portal view shader not loaded; portals will not be see-through");
+            }
+            return;
+        }
+        String dimension = Convert.dimensionId(mc.level.dimension());
+        Vec3D eye = Convert.vec(camera.getPosition());
+        PortalSnapshot closeUp = NearPortalView.find(mc.level, mc.player, dimension, eye, projection, viewRotation);
+        if (closeUp != null && renderCloseUp(mc, closeUp, camera, projection, partialTick)) {
+            return;
+        }
+        ViewPlanner.Plan plan = ViewPlanner.plan(dimension, eye,
+            box -> frustum == null || frustum.isVisible(Convert.box(box)),
+            source(mc), PLAN,
+            p -> !p.targetDimension().equals(dimension) && !p.hasFlag(PortalFlags.MIRROR));
+        viewsLastFrame = 0;
+        if (plan.roots().isEmpty()) {
+            return;
+        }
+        ensureTarget(mc);
+        for (ViewPlanner.Node node : plan.roots()) {
+            PortalSnapshot portal = node.portal();
+            RemoteLevelManager.RemoteWorld world = RemoteLevelManager.get(portal.targetDimension());
+            float open = PortalOpenAnimation.openness(portal, world);
+            if (world == null) {
+                continue;
+            }
+            try {
+                renderView(mc, world, portal, camera, projection, partialTick, NearPortalView.clipsAtExit(portal, eye));
+                if (open > 0.0F) {
+                    composite(mc, portal, camera, viewRotation, projection, open);
+                    viewsLastFrame++;
+                    if (!loggedFirstView) {
+                        loggedFirstView = true;
+                        Reforged.LOG.info("First portal view rendered ({} -> {})", dimension, portal.targetDimension());
+                    }
+                }
+            } catch (RuntimeException e) {
+                Reforged.LOG.error("Portal view rendering failed", e);
+                Reforged.PROFILER.reportError("views", e);
+            }
+        }
+        restoreMainState(mc, camera, projection);
+    }
+
+    private static void restoreMainState(Minecraft mc, Camera camera, Matrix4f projection) {
+        mc.getMainRenderTarget().bindWrite(true);
+        RenderSystem.setProjectionMatrix(projection, VertexSorting.DISTANCE_TO_ORIGIN);
+        mc.getBlockEntityRenderDispatcher().prepare(mc.level, camera, mc.hitResult);
+        mc.getEntityRenderDispatcher().prepare(mc.level, camera, mc.crosshairPickEntity);
+    }
+
+    private static boolean renderCloseUp(Minecraft mc, PortalSnapshot portal, Camera camera, Matrix4f projection,
+                                         float partialTick) {
+        RemoteLevelManager.RemoteWorld world = RemoteLevelManager.get(portal.targetDimension());
+        if (world == null || PortalOpenAnimation.openness(portal, world) < 1.0F) {
+            return false;
+        }
+        ensureTarget(mc);
+        try {
+            renderView(mc, world, portal, camera, projection, partialTick, false);
+            fullScreen();
+            viewsLastFrame = 1;
+            closeUps++;
+            if (!loggedFirstCloseUp) {
+                loggedFirstCloseUp = true;
+                Reforged.LOG.info("Portal view drawn over the whole screen (camera in the opening, -> {})", portal.targetDimension());
+            }
+        } catch (RuntimeException e) {
+            Reforged.LOG.error("Portal view rendering failed", e);
+            Reforged.PROFILER.reportError("views", e);
+        }
+        restoreMainState(mc, camera, projection);
+        return true;
+    }
+
+    private static void fullScreen() {
+        RenderSystem.setProjectionMatrix(new Matrix4f(), VertexSorting.DISTANCE_TO_ORIGIN);
+        //? if =1.21.1 {
+        Matrix4fStack modelView = RenderSystem.getModelViewStack();
+        modelView.pushMatrix();
+        modelView.identity();
+        //?} else {
+        /*PoseStack modelView = RenderSystem.getModelViewStack();
+        modelView.pushPose();
+        modelView.setIdentity();
+        *///?}
+        RenderSystem.applyModelViewMatrix();
+        RenderSystem.setShader(() -> portalShader);
+        RenderSystem.setShaderTexture(0, viewTarget.getColorTextureId());
+        RenderSystem.disableDepthTest();
+        RenderSystem.depthMask(false);
+        RenderSystem.disableBlend();
+        RenderSystem.disableCull();
+        float[] corners = {-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1};
+        //? if =1.21.1 {
+        BufferBuilder buffer = Tesselator.getInstance().begin(VertexFormat.Mode.TRIANGLES, DefaultVertexFormat.POSITION);
+        for (int i = 0; i < corners.length; i += 2) {
+            buffer.addVertex(corners[i], corners[i + 1], 0.0F);
+        }
+        BufferUploader.drawWithShader(buffer.buildOrThrow());
+        //?} else {
+        /*BufferBuilder buffer = Tesselator.getInstance().getBuilder();
+        buffer.begin(VertexFormat.Mode.TRIANGLES, DefaultVertexFormat.POSITION);
+        for (int i = 0; i < corners.length; i += 2) {
+            buffer.vertex(corners[i], corners[i + 1], 0.0F).endVertex();
+        }
+        BufferUploader.drawWithShader(buffer.end());
+        *///?}
+        RenderSystem.enableCull();
+        RenderSystem.depthMask(true);
+        RenderSystem.enableDepthTest();
+        //? if =1.21.1 {
+        modelView.popMatrix();
+        //?} else {
+        /*modelView.popPose();
+        *///?}
+        RenderSystem.applyModelViewMatrix();
+    }
+
+    private static PortalSource source(Minecraft mc) {
+        return (dim, area) -> {
+            List<PortalSnapshot> out = new ArrayList<>();
+            for (PortalEntity portal : mc.level.getEntitiesOfClass(PortalEntity.class, Convert.box(area))) {
+                PortalSnapshot s = portal.snapshot();
+                UUID owner = portal.spec() == null ? null : portal.spec().owner();
+                if (s != null && (owner == null || owner.equals(mc.player.getUUID()))) {
+                    out.add(s);
+                }
+            }
+            return out;
+        };
+    }
+
+    private static void ensureTarget(Minecraft mc) {
+        int w = mc.getWindow().getWidth();
+        int h = mc.getWindow().getHeight();
+        if (viewTarget == null) {
+            viewTarget = new TextureTarget(w, h, true, Minecraft.ON_OSX);
+        } else if (viewTarget.width != w || viewTarget.height != h) {
+            viewTarget.resize(w, h, Minecraft.ON_OSX);
+        }
+    }
+
+    private static Quaternionf cameraOrientation(Camera camera) {
+        //? if =1.21.1 {
+        return new Quaternionf(camera.rotation());
+        //?} else {
+        /*return new Quaternionf(camera.rotation()).rotateY((float) Math.PI);
+        *///?}
+    }
+
+    private static void renderView(Minecraft mc, RemoteLevelManager.RemoteWorld world, PortalSnapshot portal, Camera camera,
+                                   Matrix4f projection, float partialTick, boolean clipAtExit) {
+        Warp warp = portal.warp();
+        Vec3D eye = warp.applyPoint(Convert.vec(camera.getPosition()));
+
+        Quat r = warp.rotationPart(portal.frame().normal());
+        Quaternionf portalRotation = new Quaternionf((float) r.x(), (float) r.y(), (float) r.z(), (float) r.w());
+        Quaternionf cameraRotation = portalRotation.mul(cameraOrientation(camera), new Quaternionf());
+        Quaternionf viewQuaternion = new Quaternionf(cameraRotation).conjugate();
+        Matrix4f viewRotation = new Matrix4f().rotation(viewQuaternion);
+        double[] look = LookAngles.throughWarp(warp, camera.getYRot(), camera.getXRot());
+        VIEW_CAMERA.place(world.level(), camera.getEntity(), eye.x(), eye.y(), eye.z(), (float) look[0], (float) look[1], partialTick);
+
+        Vec3D exitNormal = warp.applyDirection(portal.frame().normal());
+        Vec3D keep = exitNormal.negate();
+        float d = (float) -keep.dot(portal.exitOrigin().sub(eye));
+        Vector3f n = viewRotation.transformDirection(new Vector3f((float) keep.x(), (float) keep.y(), (float) keep.z()));
+        Matrix4f viewProjection = clipAtExit ? oblique(new Matrix4f(projection), new Vector4f(n.x, n.y, n.z, d))
+            : new Matrix4f(projection);
+
+        RenderTarget mainTarget = mc.getMainRenderTarget();
+        RenderViews.enter(new ViewInfo(1, portal, portal.targetDimension(), eye, false));
+        //? if =1.21.1 {
+        Matrix4fStack modelView = RenderSystem.getModelViewStack();
+        modelView.pushMatrix();
+        //?} else {
+        /*PoseStack modelView = RenderSystem.getModelViewStack();
+        modelView.pushPose();
+        Matrix3f mainInverseViewRotation = new Matrix3f(RenderSystem.getInverseViewRotationMatrix());
+        *///?}
+        LightTexture light = mc.gameRenderer.lightTexture();
+        try {
+            try (LevelScope scope = world.scope()) {
+                ((MinecraftAccessor) mc).ipreforged$setMainRenderTarget(viewTarget);
+                viewTarget.bindWrite(true);
+                ((LightmapAccess) light).ipreforged$setNeedsUpdate(true);
+                light.updateLightTexture(partialTick);
+                //? if =1.21.1 {
+                modelView.identity();
+                RenderSystem.applyModelViewMatrix();
+                RenderSystem.setProjectionMatrix(viewProjection, VertexSorting.DISTANCE_TO_ORIGIN);
+                world.renderer().prepareCullFrustum(Convert.vec(eye), viewRotation, projection);
+                world.renderer().renderLevel(frameDelta, false, VIEW_CAMERA, mc.gameRenderer, mc.gameRenderer.lightTexture(),
+                    viewRotation, viewProjection);
+                //?} else {
+                /*modelView.setIdentity();
+                RenderSystem.applyModelViewMatrix();
+                RenderSystem.setProjectionMatrix(viewProjection, VertexSorting.DISTANCE_TO_ORIGIN);
+                RenderSystem.setInverseViewRotationMatrix(new Matrix3f(viewRotation).invert());
+                PoseStack viewPose = new PoseStack();
+                viewPose.mulPose(viewQuaternion);
+                world.renderer().prepareCullFrustum(viewPose, Convert.vec(eye), projection);
+                world.renderer().renderLevel(viewPose, partialTick, Util.getNanos(), false, VIEW_CAMERA, mc.gameRenderer,
+                    mc.gameRenderer.lightTexture(), viewProjection);
+                *///?}
+            }
+        } finally {
+            //? if =1.21.1 {
+            modelView.popMatrix();
+            //?} else {
+            /*modelView.popPose();
+            RenderSystem.setInverseViewRotationMatrix(mainInverseViewRotation);
+            *///?}
+            RenderSystem.applyModelViewMatrix();
+            ((MinecraftAccessor) mc).ipreforged$setMainRenderTarget(mainTarget);
+            RenderViews.exit();
+            mainTarget.bindWrite(true);
+            ((LightmapAccess) light).ipreforged$setNeedsUpdate(true);
+            light.updateLightTexture(partialTick);
+        }
+    }
+
+    private static void composite(Minecraft mc, PortalSnapshot portal, Camera camera, Matrix4f viewRotation, Matrix4f projection,
+                                  float open) {
+        RenderSystem.setProjectionMatrix(projection, VertexSorting.DISTANCE_TO_ORIGIN);
+        //? if =1.21.1 {
+        Matrix4fStack modelView = RenderSystem.getModelViewStack();
+        modelView.pushMatrix();
+        modelView.set(viewRotation);
+        //?} else {
+        /*PoseStack modelView = RenderSystem.getModelViewStack();
+        modelView.pushPose();
+        modelView.last().pose().set(viewRotation);
+        *///?}
+        RenderSystem.applyModelViewMatrix();
+        RenderSystem.setShader(() -> portalShader);
+        RenderSystem.setShaderTexture(0, viewTarget.getColorTextureId());
+        RenderSystem.enableDepthTest();
+        RenderSystem.depthFunc(GL_LEQUAL);
+        RenderSystem.depthMask(true);
+        RenderSystem.disableBlend();
+        RenderSystem.disableCull();
+
+        Vec3 cam = camera.getPosition();
+        double[] tris = portal.shape().triangles();
+        Rect2D bounds = portal.shape().bounds();
+        double cu = (bounds.minU() + bounds.maxU()) / 2.0;
+        double cv = (bounds.minV() + bounds.maxV()) / 2.0;
+        //? if =1.21.1 {
+        BufferBuilder buffer = Tesselator.getInstance().begin(VertexFormat.Mode.TRIANGLES, DefaultVertexFormat.POSITION);
+        //?} else {
+        /*BufferBuilder buffer = Tesselator.getInstance().getBuilder();
+        buffer.begin(VertexFormat.Mode.TRIANGLES, DefaultVertexFormat.POSITION);
+        *///?}
+        for (int i = 0; i < tris.length; i += 2) {
+            Vec3D p = portal.frame().toWorld(cu + (tris[i] - cu) * open, cv + (tris[i + 1] - cv) * open, 0);
+            float x = (float) (p.x() - cam.x);
+            float y = (float) (p.y() - cam.y);
+            float z = (float) (p.z() - cam.z);
+            //? if =1.21.1 {
+            buffer.addVertex(x, y, z);
+            //?} else {
+            /*buffer.vertex(x, y, z).endVertex();
+            *///?}
+        }
+        boolean clampedAlready = NearPortalView.clampDepth();
+        try {
+            //? if =1.21.1 {
+            BufferUploader.drawWithShader(buffer.buildOrThrow());
+            //?} else {
+            /*BufferUploader.drawWithShader(buffer.end());
+            *///?}
+        } finally {
+            NearPortalView.unclampDepth(clampedAlready);
+        }
+
+        RenderSystem.enableCull();
+        //? if =1.21.1 {
+        modelView.popMatrix();
+        //?} else {
+        /*modelView.popPose();
+        *///?}
+        RenderSystem.applyModelViewMatrix();
+    }
+
+    static Matrix4f oblique(Matrix4f projection, Vector4f plane) {
+        Matrix4f inverse = new Matrix4f(projection).invert();
+        Vector4f q = inverse.transform(new Vector4f(Math.signum(plane.x), Math.signum(plane.y), 1.0F, 1.0F));
+        float scale = 2.0F / plane.dot(q);
+        Vector4f c = new Vector4f(plane).mul(scale);
+        projection.setRow(2, new Vector4f(
+            c.x - projection.m03(), c.y - projection.m13(), c.z - projection.m23(), c.w - projection.m33()));
+        return projection;
+    }
+}
+//?} else {
+/*import com.mojang.blaze3d.ProjectionType;
+import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.blaze3d.pipeline.TextureTarget;
+import com.mojang.blaze3d.resource.CrossFrameResourcePool;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+//? if >=26.3 {
+/^import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import com.mojang.renderpearl.api.commands.CommandEncoder;
+import com.mojang.renderpearl.api.commands.RenderPass;
+import com.mojang.renderpearl.api.pipeline.ColorTargetState;
+import com.mojang.renderpearl.api.pipeline.DepthStencilState;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.textures.FilterMode;
+import net.minecraft.client.renderer.BindGroupLayouts;
+import net.night.ipreforged.mixin.client.RenderPipelinesInvoker;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import org.lwjgl.system.MemoryUtil;
+^///?} else {
+import com.mojang.blaze3d.buffers.GpuBuffer;
+import com.mojang.blaze3d.buffers.GpuBufferSlice;
+import com.mojang.blaze3d.pipeline.DepthStencilState;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.shaders.UniformType;
+import com.mojang.blaze3d.systems.RenderPass;
+import com.mojang.blaze3d.textures.FilterMode;
+import com.mojang.blaze3d.vertex.BufferBuilder;
+import com.mojang.blaze3d.vertex.MeshData;
+import com.mojang.blaze3d.vertex.Tesselator;
+import com.mojang.blaze3d.vertex.VertexFormat;
+//?}
+import net.minecraft.client.Camera;
+import net.minecraft.client.DeltaTracker;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.TextureFilteringMethod;
+import net.minecraft.client.renderer.GlobalSettingsUniform;
+import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.client.renderer.Lightmap;
+import net.minecraft.client.renderer.ProjectionMatrixBuffer;
+import net.minecraft.client.renderer.culling.Frustum;
+import net.minecraft.client.renderer.fog.FogData;
+import net.minecraft.client.renderer.fog.FogRenderer;
+import net.minecraft.client.renderer.state.OptionsRenderState;
+import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.client.renderer.state.level.LevelRenderState;
+import net.minecraft.world.phys.Vec3;
+import net.night.ipreforged.Reforged;
+import net.night.ipreforged.api.client.RenderViews;
+import net.night.ipreforged.api.client.ViewInfo;
+import net.night.ipreforged.bridge.ClientAccess;
+import net.night.ipreforged.bridge.Convert;
+import net.night.ipreforged.bridge.Ids;
+import net.night.ipreforged.client.LevelScope;
+import net.night.ipreforged.client.dev.CrossingStats;
+import net.night.ipreforged.compat.SodiumProjection;
+import net.night.ipreforged.core.geom.Rect2D;
+import net.night.ipreforged.core.math.LookAngles;
+import net.night.ipreforged.core.math.Quat;
+import net.night.ipreforged.core.math.Vec3D;
+import net.night.ipreforged.core.math.Warp;
+import net.night.ipreforged.core.plan.PortalSource;
+import net.night.ipreforged.core.plan.ViewPlanner;
+import net.night.ipreforged.core.portal.PortalFlags;
+import net.night.ipreforged.core.portal.PortalSnapshot;
+import net.night.ipreforged.mixin.client.GameRendererFogAccess;
+import net.night.ipreforged.mixin.client.LevelRendererStateAccessor;
+import net.night.ipreforged.mixin.client.LightmapAccess;
+import net.night.ipreforged.mixin.client.MinecraftAccessor;
+import net.night.ipreforged.portal.PortalEntity;
+import org.joml.Matrix4f;
+import org.joml.Matrix4fStack;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
+import org.joml.Vector4f;
+
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Optional;
+import java.util.OptionalDouble;
+import java.util.OptionalInt;
+import java.util.Set;
+import java.util.UUID;
+
+public final class PortalRenderer {
+
+    private static final ViewPlanner.Settings PLAN = new ViewPlanner.Settings(1, 4, 160, 64, 0.0, 0.0);
+
+    //? if >=26.3 {
+    /^private static final RenderPipeline COMPOSITE = RenderPipelinesInvoker.ipreforged$register(RenderPipeline.builder()
+        .withLocation(Ids.make("pipeline/portal_composite"))
+        .withVertexShader(Ids.make("core/renderpearl/portal_composite"))
+        .withFragmentShader(Ids.make("core/renderpearl/portal_composite"))
+        .withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
+        .withBindGroupLayout(BindGroupLayouts.PROJECTION)
+        .withBindGroupLayout(BindGroupLayouts.SAMPLER0)
+        .withVertexBinding(0, DefaultVertexFormat.POSITION)
+        .withPrimitiveTopology(PrimitiveTopology.TRIANGLES)
+        .withColorTargetState(ColorTargetState.DEFAULT)
+        .withDepthStencilState(DepthStencilState.DEFAULT)
+        .withCull(false)
+        .build());
+    private static final long VERTEX_ALIGNMENT = 16;
+    private static final RenderPipeline FULL_SCREEN = RenderPipelinesInvoker.ipreforged$register(RenderPipeline.builder()
+        .withLocation(Ids.make("pipeline/portal_full_screen"))
+        .withVertexShader(Ids.make("core/renderpearl/portal_fullscreen"))
+        .withFragmentShader(Ids.make("core/renderpearl/portal_composite"))
+        .withBindGroupLayout(BindGroupLayouts.SAMPLER0)
+        .withPrimitiveTopology(PrimitiveTopology.TRIANGLES)
+        .withColorTargetState(ColorTargetState.DEFAULT)
+        .withDepthStencilState(Optional.empty())
+        .withCull(false)
+        .build());
+    ^///?} else {
+    private static final RenderPipeline COMPOSITE = RenderPipeline.builder()
+        .withUniform("DynamicTransforms", UniformType.UNIFORM_BUFFER)
+        .withUniform("Projection", UniformType.UNIFORM_BUFFER)
+        .withLocation(Ids.make("pipeline/portal_composite"))
+        .withVertexShader(Ids.make("core/portal_composite"))
+        .withFragmentShader(Ids.make("core/portal_composite"))
+        .withSampler("Sampler0")
+        .withVertexFormat(DefaultVertexFormat.POSITION, VertexFormat.Mode.TRIANGLES)
+        .withDepthStencilState(DepthStencilState.DEFAULT)
+        .withCull(false)
+        .build();
+    private static final RenderPipeline FULL_SCREEN = RenderPipeline.builder()
+        .withLocation(Ids.make("pipeline/portal_full_screen"))
+        .withVertexShader(Ids.make("core/portal_fullscreen"))
+        .withFragmentShader(Ids.make("core/portal_composite"))
+        .withSampler("Sampler0")
+        .withVertexFormat(DefaultVertexFormat.POSITION, VertexFormat.Mode.TRIANGLES)
+        .withDepthStencilState(Optional.empty())
+        .withCull(false)
+        .build();
+    //?}
+
+    public static void registerPipelines() {
+    }
+
+    private static final Matrix4f LEVEL_PROJECTION = new Matrix4f();
+    private static boolean levelProjectionKnown;
+    private static TextureTarget viewTarget;
+    private static ProjectionMatrixBuffer viewProjectionBuffer;
+    private static GlobalSettingsUniform viewGlobals;
+    private static CrossFrameResourcePool viewResources;
+    private static int viewsLastFrame;
+    private static boolean loggedFirstView;
+    private static Camera lightingCamera;
+    private static boolean loggedFirstCloseUp;
+    private static long closeUps;
+
+    private PortalRenderer() {
+    }
+
+    public static int viewsLastFrame() {
+        return viewsLastFrame;
+    }
+
+    public static long closeUpCount() {
+        return closeUps;
+    }
+
+    public static Camera lightingCamera() {
+        return lightingCamera;
+    }
+
+    public static void noteLevelProjection(Matrix4f projection) {
+        LEVEL_PROJECTION.set(projection);
+        levelProjectionKnown = true;
+    }
+
+    public static void render(Camera camera, DeltaTracker delta, CameraRenderState mainState) {
+        if (RenderViews.isRenderingPortalView() || LevelScope.active()) {
+            return;
+        }
+        CrossingStats.frame();
+        long started = System.nanoTime();
+        try {
+            drawViews(camera, delta, mainState);
+        } finally {
+            long took = System.nanoTime() - started;
+            CrossingStats.viewsTook(took);
+            Reforged.PROFILER.record("views", took);
+        }
+    }
+
+    private static void drawViews(Camera camera, DeltaTracker delta, CameraRenderState mainState) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null || mc.player == null || !levelProjectionKnown) {
+            return;
+        }
+        float partialTick = delta.getGameTimeDeltaPartialTick(false);
+        String dimension = Convert.dimensionId(mc.level.dimension());
+        Vec3D eye = Convert.vec(camera.position());
+        Matrix4f projection = new Matrix4f(LEVEL_PROJECTION);
+        Set<RemoteLevelManager.RemoteWorld> drawn = new LinkedHashSet<>();
+        viewsLastFrame = 0;
+
+        PortalSnapshot closeUp = NearPortalView.find(mc.level, mc.player, dimension, eye, projection,
+            new Matrix4f(mainState.viewRotationMatrix));
+        RemoteLevelManager.RemoteWorld closeUpWorld = closeUp == null ? null : RemoteLevelManager.get(closeUp.targetDimension());
+        if (closeUpWorld != null && PortalOpenAnimation.openness(closeUp, closeUpWorld) >= 1.0F) {
+            ensureResources(mc);
+            try {
+                renderView(mc, closeUpWorld, closeUp, camera, projection, delta, partialTick, false);
+                drawn.add(closeUpWorld);
+                fullScreen(mc);
+                viewsLastFrame = 1;
+                closeUps++;
+                if (!loggedFirstCloseUp) {
+                    loggedFirstCloseUp = true;
+                    Reforged.LOG.info("Portal view drawn over the whole screen (camera in the opening, -> {})",
+                        closeUp.targetDimension());
+                }
+            } catch (RuntimeException e) {
+                Reforged.LOG.error("Portal view rendering failed", e);
+                Reforged.PROFILER.reportError("views", e);
+            }
+            endFrame(mc, camera, drawn);
+            return;
+        }
+
+        Frustum frustum = mainState.cullFrustum;
+        ViewPlanner.Plan plan = ViewPlanner.plan(dimension, eye,
+            box -> frustum == null || frustum.isVisible(Convert.box(box)),
+            source(mc), PLAN,
+            p -> !p.targetDimension().equals(dimension) && !p.hasFlag(PortalFlags.MIRROR));
+        if (plan.roots().isEmpty()) {
+            return;
+        }
+        ensureResources(mc);
+        Matrix4f viewRotation = new Matrix4f(mainState.viewRotationMatrix);
+        for (ViewPlanner.Node node : plan.roots()) {
+            PortalSnapshot portal = node.portal();
+            RemoteLevelManager.RemoteWorld world = RemoteLevelManager.get(portal.targetDimension());
+            float open = PortalOpenAnimation.openness(portal, world);
+            if (world == null || drawn.contains(world)) {
+                continue;
+            }
+            try {
+                renderView(mc, world, portal, camera, projection, delta, partialTick, NearPortalView.clipsAtExit(portal, eye));
+                drawn.add(world);
+                if (open > 0.0F) {
+                    composite(mc, portal, camera, viewRotation, open);
+                    viewsLastFrame++;
+                    if (!loggedFirstView) {
+                        loggedFirstView = true;
+                        Reforged.LOG.info("First portal view rendered ({} -> {})", dimension, portal.targetDimension());
+                    }
+                }
+            } catch (RuntimeException e) {
+                Reforged.LOG.error("Portal view rendering failed", e);
+                Reforged.PROFILER.reportError("views", e);
+            }
+        }
+        endFrame(mc, camera, drawn);
+    }
+
+    private static PortalSource source(Minecraft mc) {
+        return (dim, area) -> {
+            List<PortalSnapshot> out = new ArrayList<>();
+            for (PortalEntity portal : mc.level.getEntitiesOfClass(PortalEntity.class, Convert.box(area))) {
+                PortalSnapshot s = portal.snapshot();
+                UUID owner = portal.spec() == null ? null : portal.spec().owner();
+                if (s != null && (owner == null || owner.equals(mc.player.getUUID()))) {
+                    out.add(s);
+                }
+            }
+            return out;
+        };
+    }
+
+    private static void ensureResources(Minecraft mc) {
+        if (viewProjectionBuffer == null) {
+            viewProjectionBuffer = new ProjectionMatrixBuffer("ipreforged portal view");
+            viewGlobals = new GlobalSettingsUniform();
+            viewResources = new CrossFrameResourcePool(3);
+        }
+        RenderTarget main = ClientAccess.mainTarget(mc);
+        if (viewTarget == null) {
+            //? if >=26.3 {
+            /^viewTarget = new TextureTarget("ipreforged portal view", main.width, main.height, GpuFormat.RGBA8_UNORM, GpuFormat.D32_FLOAT);
+            ^///?} else {
+            viewTarget = new TextureTarget("ipreforged portal view", main.width, main.height, true);
+            //?}
+        } else if (viewTarget.width != main.width || viewTarget.height != main.height) {
+            viewTarget.resize(main.width, main.height);
+            RemoteLevelManager.resizeRenderers(main.width, main.height);
+        }
+    }
+
+    private static void renderView(Minecraft mc, RemoteLevelManager.RemoteWorld world, PortalSnapshot portal, Camera camera,
+                                   Matrix4f projection, DeltaTracker delta, float partialTick, boolean clipAtExit) {
+        Warp warp = portal.warp();
+        Vec3D eye = warp.applyPoint(Convert.vec(camera.position()));
+
+        Quat r = warp.rotationPart(portal.frame().normal());
+        Quaternionf portalRotation = new Quaternionf((float) r.x(), (float) r.y(), (float) r.z(), (float) r.w());
+        Quaternionf orientation = portalRotation.mul(new Quaternionf(camera.rotation()), new Quaternionf());
+        Matrix4f viewRotation = new Matrix4f().rotation(new Quaternionf(orientation).conjugate());
+
+        Vec3D exitNormal = warp.applyDirection(portal.frame().normal());
+        Vec3D keep = exitNormal.negate();
+        float d = (float) -keep.dot(portal.exitOrigin().sub(eye));
+        Vector3f n = viewRotation.transformDirection(new Vector3f((float) keep.x(), (float) keep.y(), (float) keep.z()));
+        Matrix4f viewProjection = clipAtExit ? oblique(new Matrix4f(projection), new Vector4f(n.x, n.y, n.z, d))
+            : new Matrix4f(projection);
+
+        double[] look = LookAngles.throughWarp(warp, camera.yRot(), camera.xRot());
+        ViewCamera viewCamera = world.kit().camera;
+        FogRenderer fog = world.kit().fog;
+        viewCamera.place(world.level(), camera.entity(), delta, eye.x(), eye.y(), eye.z(), (float) look[0], (float) look[1],
+            orientation, projection);
+
+        RenderTarget mainTarget = ClientAccess.mainTarget(mc);
+        GpuBufferSlice savedProjection = RenderSystem.getProjectionMatrixBuffer();
+        ProjectionType savedProjectionType = RenderSystem.getProjectionType();
+        GpuBufferSlice savedFog = RenderSystem.getShaderFog();
+        GpuBuffer savedGlobals = RenderSystem.getGlobalSettingsUniform();
+        Matrix4fStack modelView = RenderSystem.getModelViewStack();
+        RenderViews.enter(new ViewInfo(1, portal, portal.targetDimension(), eye, false));
+        modelView.pushMatrix();
+        modelView.identity();
+        LightmapAccess lightmaps = (LightmapAccess) mc.gameRenderer;
+        Lightmap mainLightmap = lightmaps.ipreforged$lightmap();
+        try {
+            try (LevelScope scope = world.scope()) {
+                ClientAccess.setMainTarget(mc, viewTarget);
+                RemoteLevelManager.Kit kit = world.kit();
+                lightingCamera = viewCamera;
+                try {
+                    kit.lightExtractor.extract(kit.lightState, partialTick);
+                } finally {
+                    lightingCamera = null;
+                }
+                kit.lightmap.render(kit.lightState);
+                lightmaps.ipreforged$setLightmap(kit.lightmap);
+                //? if >=26.3 {
+                /^OptionsRenderState options = mc.gameRenderer.gameRenderState().optionsRenderState;
+                viewGlobals.update(mainTarget.width, mainTarget.height, options.glintStrength, world.level().getGameTime(), partialTick,
+                    options.menuBackgroundBlurriness, viewCamera.position(), options.textureFiltering == TextureFilteringMethod.RGSS);
+                ^///?} else {
+                OptionsRenderState options = mc.gameRenderer.getGameRenderState().optionsRenderState;
+                viewGlobals.update(mainTarget.width, mainTarget.height, options.glintStrength, world.level().getGameTime(), delta,
+                    options.menuBackgroundBlurriness, viewCamera.position(), options.textureFiltering == TextureFilteringMethod.RGSS);
+                //?}
+                RenderSystem.setProjectionMatrix(viewProjectionBuffer.getBuffer(viewProjection), ProjectionType.PERSPECTIVE);
+
+                LevelRenderer renderer = world.renderer();
+                LevelRenderState state = ((LevelRendererStateAccessor) renderer).ipreforged$levelRenderState();
+                CameraRenderState cameraState = state.cameraRenderState;
+                FogData viewFog = fog.setupFog(viewCamera, mc.options.getEffectiveRenderDistance(), delta, 0.0F, world.level());
+                fog.updateBuffer(viewFog);
+                GameRendererFogAccess fogs = (GameRendererFogAccess) mc.gameRenderer;
+                FogRenderer mainFog = fogs.ipreforged$fogRenderer();
+                fogs.ipreforged$setFogRenderer(fog);
+                SodiumProjection.Saved lentProjection = SodiumProjection.apply(mc.gameRenderer, viewProjection);
+                try {
+                    //? if >=26.3 {
+                    /^viewCamera.extractRenderState(cameraState, delta);
+                    cameraState.cullFrustum.set(viewCamera.getCullFrustum());
+                    cameraState.projectionMatrix.set(viewProjection);
+                    cameraState.fogType = viewCamera.getFluidInCamera();
+                    cameraState.fogData = viewFog;
+                    world.kit().extractor.extract(delta, viewCamera, partialTick);
+                    renderer.render(viewResources, false, cameraState, fog.getBuffer(FogRenderer.FogMode.WORLD), viewFog.color,
+                        true, false);
+                    renderer.endFrame();
+                    ^///?} else {
+                    renderer.update(viewCamera);
+                    viewCamera.extractRenderState(cameraState, partialTick);
+                    cameraState.cullFrustum.set(viewCamera.getCullFrustum());
+                    cameraState.projectionMatrix.set(viewProjection);
+                    cameraState.fogType = viewCamera.getFluidInCamera();
+                    cameraState.fogData = viewFog;
+                    renderer.extractLevel(delta, viewCamera, partialTick);
+                    renderer.renderLevel(viewResources, delta, false, cameraState, viewRotation,
+                        fog.getBuffer(FogRenderer.FogMode.WORLD), viewFog.color, true, state.chunkSectionsToRender);
+                    renderer.endFrame();
+                    //?}
+                } finally {
+                    SodiumProjection.restore(lentProjection);
+                    fogs.ipreforged$setFogRenderer(mainFog);
+                }
+            }
+        } finally {
+            lightmaps.ipreforged$setLightmap(mainLightmap);
+            modelView.popMatrix();
+            ClientAccess.setMainTarget(mc, mainTarget);
+            RenderViews.exit();
+            RenderSystem.setProjectionMatrix(savedProjection, savedProjectionType);
+            RenderSystem.setShaderFog(savedFog);
+            RenderSystem.setGlobalSettingsUniform(savedGlobals);
+        }
+    }
+
+    //? if >=26.3 {
+    /^private static void composite(Minecraft mc, PortalSnapshot portal, Camera camera, Matrix4f viewRotation, float open) {
+        Vec3 cam = camera.position();
+        double[] tris = portal.shape().triangles();
+        Rect2D bounds = portal.shape().bounds();
+        double cu = (bounds.minU() + bounds.maxU()) / 2.0;
+        double cv = (bounds.minV() + bounds.maxV()) / 2.0;
+        int vertexCount = tris.length / 2;
+        ByteBuffer vertexData = MemoryUtil.memAlloc(vertexCount * DefaultVertexFormat.POSITION.getVertexSize()).order(ByteOrder.nativeOrder());
+        try {
+            for (int i = 0; i < tris.length; i += 2) {
+                Vec3D p = portal.frame().toWorld(cu + (tris[i] - cu) * open, cv + (tris[i + 1] - cv) * open, 0);
+                vertexData.putFloat((float) (p.x() - cam.x)).putFloat((float) (p.y() - cam.y)).putFloat((float) (p.z() - cam.z));
+            }
+            vertexData.flip();
+            CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
+            GpuBufferSlice vertices = encoder.transientMemory().uploadGpu(vertexData, VERTEX_ALIGNMENT, GpuBuffer.USAGE_VERTEX);
+            GpuBufferSlice transform = RenderSystem.getDynamicUniforms()
+                .writeTransform(viewRotation, new Vector4f(1.0F, 1.0F, 1.0F, 1.0F), new Vector3f(), new Matrix4f());
+            RenderTarget main = ClientAccess.mainTarget(mc);
+            boolean clampedAlready = NearPortalView.clampDepth();
+            try (RenderPass pass = encoder.createRenderPass(() -> "ipreforged portal view",
+                main.getColorTextureView(), Optional.empty(), main.getDepthTextureView(), OptionalDouble.empty())) {
+                pass.setPipeline(RenderSystem.getCompiledPipeline(COMPOSITE));
+                RenderSystem.bindDefaultUniforms(pass);
+                pass.setUniform("DynamicTransforms", transform);
+                pass.setUniform("Sampler0", viewTarget.getColorTextureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+                pass.setVertexBuffer(0, vertices);
+                pass.draw(vertexCount, 1, 0, 0);
+            } finally {
+                NearPortalView.unclampDepth(clampedAlready);
+            }
+        } finally {
+            MemoryUtil.memFree(vertexData);
+        }
+    }
+
+    private static void fullScreen(Minecraft mc) {
+        RenderTarget main = ClientAccess.mainTarget(mc);
+        try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> "ipreforged portal close-up",
+            main.getColorTextureView(), Optional.empty())) {
+            pass.setPipeline(RenderSystem.getCompiledPipeline(FULL_SCREEN));
+            pass.setUniform("Sampler0", viewTarget.getColorTextureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+            pass.draw(3, 1, 0, 0);
+        }
+    }
+    ^///?} else {
+    private static void composite(Minecraft mc, PortalSnapshot portal, Camera camera, Matrix4f viewRotation, float open) {
+        Vec3 cam = camera.position();
+        double[] tris = portal.shape().triangles();
+        Rect2D bounds = portal.shape().bounds();
+        double cu = (bounds.minU() + bounds.maxU()) / 2.0;
+        double cv = (bounds.minV() + bounds.maxV()) / 2.0;
+        BufferBuilder buffer = Tesselator.getInstance().begin(VertexFormat.Mode.TRIANGLES, DefaultVertexFormat.POSITION);
+        for (int i = 0; i < tris.length; i += 2) {
+            Vec3D p = portal.frame().toWorld(cu + (tris[i] - cu) * open, cv + (tris[i + 1] - cv) * open, 0);
+            buffer.addVertex((float) (p.x() - cam.x), (float) (p.y() - cam.y), (float) (p.z() - cam.z));
+        }
+        try (MeshData mesh = buffer.buildOrThrow()) {
+            GpuBuffer vertices = DefaultVertexFormat.POSITION.uploadImmediateVertexBuffer(mesh.vertexBuffer());
+            GpuBufferSlice transform = RenderSystem.getDynamicUniforms()
+                .writeTransform(viewRotation, new Vector4f(1.0F, 1.0F, 1.0F, 1.0F), new Vector3f(), new Matrix4f());
+            RenderTarget main = ClientAccess.mainTarget(mc);
+            boolean clampedAlready = NearPortalView.clampDepth();
+            try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> "ipreforged portal view",
+                main.getColorTextureView(), OptionalInt.empty(), main.getDepthTextureView(), OptionalDouble.empty())) {
+                pass.setPipeline(COMPOSITE);
+                RenderSystem.bindDefaultUniforms(pass);
+                pass.setUniform("DynamicTransforms", transform);
+                pass.bindTexture("Sampler0", viewTarget.getColorTextureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+                pass.setVertexBuffer(0, vertices);
+                pass.draw(0, mesh.drawState().vertexCount());
+            } finally {
+                NearPortalView.unclampDepth(clampedAlready);
+            }
+        }
+    }
+
+    private static void fullScreen(Minecraft mc) {
+        float[] corners = {-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1};
+        BufferBuilder buffer = Tesselator.getInstance().begin(VertexFormat.Mode.TRIANGLES, DefaultVertexFormat.POSITION);
+        for (int i = 0; i < corners.length; i += 2) {
+            buffer.addVertex(corners[i], corners[i + 1], 0.0F);
+        }
+        try (MeshData mesh = buffer.buildOrThrow()) {
+            GpuBuffer vertices = DefaultVertexFormat.POSITION.uploadImmediateVertexBuffer(mesh.vertexBuffer());
+            RenderTarget main = ClientAccess.mainTarget(mc);
+            try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> "ipreforged portal close-up",
+                main.getColorTextureView(), OptionalInt.empty())) {
+                pass.setPipeline(FULL_SCREEN);
+                pass.bindTexture("Sampler0", viewTarget.getColorTextureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+                pass.setVertexBuffer(0, vertices);
+                pass.draw(0, mesh.drawState().vertexCount());
+            }
+        }
+    }
+    //?}
+
+    private static void endFrame(Minecraft mc, Camera camera, Set<RemoteLevelManager.RemoteWorld> drawn) {
+        for (RemoteLevelManager.RemoteWorld world : drawn) {
+            world.kit().fog.endFrame();
+        }
+        if (viewResources != null && !drawn.isEmpty()) {
+            viewResources.endFrame();
+        }
+        mc.getBlockEntityRenderDispatcher().prepare(camera.position());
+        mc.getEntityRenderDispatcher().prepare(camera, mc.crosshairPickEntity);
+    }
+
+    static Matrix4f oblique(Matrix4f projection, Vector4f plane) {
+        boolean zeroToOne = depthZeroToOne();
+        boolean reversed = ndcDepth(projection, 1.0F) > ndcDepth(projection, 100.0F);
+        float farNdc = reversed ? (zeroToOne ? 0.0F : -1.0F) : 1.0F;
+        Matrix4f inverse = new Matrix4f(projection).invert();
+        Vector4f q = inverse.transform(new Vector4f(Math.signum(plane.x), Math.signum(plane.y), farNdc, 1.0F));
+        float scale = (zeroToOne ? 1.0F : 2.0F) / plane.dot(q);
+        Vector4f c = new Vector4f(plane).mul(scale);
+        Vector4f w = new Vector4f(projection.m03(), projection.m13(), projection.m23(), projection.m33());
+        Vector4f depthRow;
+        if (reversed) {
+            depthRow = new Vector4f(w).sub(c);
+        } else if (zeroToOne) {
+            depthRow = c;
+        } else {
+            depthRow = new Vector4f(c).sub(w);
+        }
+        projection.setRow(2, depthRow);
+        return projection;
+    }
+
+    private static float ndcDepth(Matrix4f projection, float distance) {
+        Vector4f p = projection.transform(new Vector4f(0.0F, 0.0F, -distance, 1.0F));
+        return p.z / p.w;
+    }
+
+    private static boolean depthZeroToOne() {
+        //? if >=26.3 {
+        /^return RenderSystem.getDevice().getDeviceInfo().isZZeroToOne();
+        ^///?} else {
+        return false;
+        //?}
+    }
+}
+*///?}

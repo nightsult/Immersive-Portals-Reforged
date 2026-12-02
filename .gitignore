@@ -1,0 +1,34 @@
+# Gradle / build outputs (includes Stonecutter's versions/*/build and generated sources)
+.gradle/
+build/
+!gradle/wrapper/gradle-wrapper.jar
+.kotlin/
+
+# Game run directories
+run/
+
+# IDEs
+.idea/
+*.iml
+*.ipr
+*.iws
+out/
+.vscode/
+.settings/
+.project
+.classpath
+bin/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Local notes
+/docs/
+
+# JVM crash dumps
+hs_err_pid*.log
+replay_pid*.log
+
+# Jars kept locally
+/Jars/

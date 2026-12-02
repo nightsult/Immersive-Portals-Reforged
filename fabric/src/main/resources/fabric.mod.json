@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "id": "${id}",
+  "version": "${version}",
+  "name": "${name}",
+  "description": "${description}",
+  "authors": ["${authors}"],
+  "license": "${license}",
+  "environment": "*",
+  "entrypoints": {
+    "main": ["net.night.ipreforged.fabric.ReforgedFabric"],
+    "client": ["net.night.ipreforged.fabric.ReforgedFabricClient"]
+  },
+  "mixins": ["${id}.mixins.json"],
+  "depends": {
+    "fabricloader": ">=0.15.0",
+    "fabric-api": "*",
+    "nightlib": ">=${nightlib}",
+    "minecraft": "${minecraft}",
+    "java": ">=${java}"
+  },
+  "breaks": {
+    "immersive_portals": "*"
+  }
+}
