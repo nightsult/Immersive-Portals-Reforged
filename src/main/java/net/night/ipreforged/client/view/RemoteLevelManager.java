@@ -24,6 +24,7 @@ import net.night.ipreforged.bridge.Ids;
 import net.night.ipreforged.client.LevelScope;
 import net.night.ipreforged.client.dev.FrameRecorder;
 import net.night.ipreforged.client.dev.CrossingStats;
+import net.night.ipreforged.compat.RendererCompat;
 import net.night.ipreforged.core.math.LookAngles;
 import net.night.ipreforged.core.math.Vec3D;
 import net.night.ipreforged.core.math.Warp;
@@ -310,6 +311,13 @@ public final class RemoteLevelManager {
 
         mc.level = to;
         ((MinecraftAccessor) mc).ipreforged$setLevelRenderer(target.renderer());
+        //? if <26.3 {
+        if (RendererCompat.sharedTerrainRenderer()) {
+            mc.levelRenderer.setLevel(to);
+            RendererCompat.markChunksReady(to, SectionPos.blockToSectionCoord(player.getX()),
+                SectionPos.blockToSectionCoord(player.getZ()), listener.ipreforged$getServerChunkRadius() + 1);
+        }
+        //?}
         //? if >=26.3 {
         /*((MinecraftAccessor) mc).ipreforged$setLevelExtractor(toExtractor);
         target.kit().extractor = fromExtractor;
@@ -476,6 +484,9 @@ public final class RemoteLevelManager {
             }
             world.renderer().resetLevelRenderData();
             *///?} else {
+            if (RendererCompat.sharedTerrainRenderer()) {
+                return;
+            }
             world.renderer().setLevel(null);
             //?}
             PARKED.push(new ParkedRenderer(world.renderer(), world.buffers(), world.kit()));
@@ -495,9 +506,10 @@ public final class RemoteLevelManager {
         //?}
         ClientLevel.ClientLevelData data = new ClientLevel.ClientLevelData(mc.level.getDifficulty(),
             mc.level.getLevelData().isHardcore(), p.flat());
-        ParkedRenderer parked = PARKED.poll();
+        boolean shared = RendererCompat.sharedTerrainRenderer();
+        ParkedRenderer parked = shared ? null : PARKED.poll();
         RenderBuffers buffers = parked != null ? parked.buffers() : newBuffers();
-        LevelRenderer renderer = parked != null ? parked.renderer() : newRenderer(mc, buffers);
+        LevelRenderer renderer = shared ? mc.levelRenderer : parked != null ? parked.renderer() : newRenderer(mc, buffers);
         Kit kit = parked != null ? parked.kit() : new Kit();
         ClientLevel level;
         //? if >=26.3 {
@@ -529,12 +541,14 @@ public final class RemoteLevelManager {
             creatingRenderer = false;
         }
         *///?} else {
-        renderer.onResourceManagerReload(mc.getResourceManager());
-        creatingRenderer = true;
-        try {
-            renderer.setLevel(level);
-        } finally {
-            creatingRenderer = false;
+        if (!shared) {
+            renderer.onResourceManagerReload(mc.getResourceManager());
+            creatingRenderer = true;
+            try {
+                renderer.setLevel(level);
+            } finally {
+                creatingRenderer = false;
+            }
         }
         //?}
         return new RemoteWorld(p.dimension(), key, level, renderer, buffers, kit);

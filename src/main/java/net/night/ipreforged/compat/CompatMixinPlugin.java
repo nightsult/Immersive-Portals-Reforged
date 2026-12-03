@@ -22,7 +22,9 @@ public final class CompatMixinPlugin implements IMixinConfigPlugin {
 
     private static final List<String> TERRAIN_REPLACERS = List.of(
         "net.caffeinemc.mods.sodium.client.SodiumClientMod",
-        "me.jellysquid.mods.sodium.client.SodiumClientMod"
+        "me.jellysquid.mods.sodium.client.SodiumClientMod",
+        "org.embeddedt.embeddium.impl.Embeddium",
+        "net.vulkanmod.Initializer"
     );
 
     private static boolean terrainReplaced;

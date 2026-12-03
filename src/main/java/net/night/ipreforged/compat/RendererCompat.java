@@ -1,0 +1,73 @@
+package net.night.ipreforged.compat;
+
+import net.minecraft.world.level.Level;
+import net.night.ipreforged.Reforged;
+
+import java.lang.reflect.Method;
+
+public final class RendererCompat {
+
+    private static final boolean VULKAN = present("net.vulkanmod.Initializer");
+    private static boolean announced;
+    private static boolean chunkMapFailed;
+
+    private RendererCompat() {
+    }
+
+    public static boolean sharedTerrainRenderer() {
+        return VULKAN;
+    }
+
+    public static boolean viewsOff() {
+        if (!VULKAN) {
+            return false;
+        }
+        if (!announced) {
+            announced = true;
+            Reforged.LOG.info("VulkanMod draws the game: portal views are off, crossing still works");
+        }
+        return true;
+    }
+
+    public static void markChunksReady(Level level, int centerX, int centerZ, int radius) {
+        if (!VULKAN || chunkMapFailed) {
+            return;
+        }
+        try {
+            Class<?> type = Class.forName("net.vulkanmod.render.chunk.ChunkStatusMap", false, RendererCompat.class.getClassLoader());
+            Object map = type.getField("INSTANCE").get(null);
+            if (map == null) {
+                return;
+            }
+            byte ready = type.getField("CHUNK_READY").getByte(null);
+            Method set = type.getMethod("setChunkStatus", int.class, int.class, byte.class);
+            Method neighbours = type.getMethod("updateNeighbours", int.class, int.class);
+            for (int x = centerX - radius; x <= centerX + radius; x++) {
+                for (int z = centerZ - radius; z <= centerZ + radius; z++) {
+                    if (level.hasChunk(x, z)) {
+                        set.invoke(map, x, z, ready);
+                    }
+                }
+            }
+            for (int x = centerX - radius; x <= centerX + radius; x++) {
+                for (int z = centerZ - radius; z <= centerZ + radius; z++) {
+                    if (level.hasChunk(x, z)) {
+                        neighbours.invoke(map, x, z);
+                    }
+                }
+            }
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            chunkMapFailed = true;
+            Reforged.LOG.warn("Could not mark the chunks of the new dimension as loaded for VulkanMod", e);
+        }
+    }
+
+    private static boolean present(String className) {
+        try {
+            Class.forName(className, false, RendererCompat.class.getClassLoader());
+            return true;
+        } catch (ClassNotFoundException | LinkageError e) {
+            return false;
+        }
+    }
+}

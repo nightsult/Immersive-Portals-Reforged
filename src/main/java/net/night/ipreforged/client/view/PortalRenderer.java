@@ -22,6 +22,7 @@ import net.night.ipreforged.api.client.ViewInfo;
 import net.night.ipreforged.bridge.Convert;
 import net.night.ipreforged.client.LevelScope;
 import net.night.ipreforged.client.dev.CrossingStats;
+import net.night.ipreforged.compat.RendererCompat;
 import net.night.ipreforged.core.geom.Rect2D;
 import net.night.ipreforged.core.math.LookAngles;
 import net.night.ipreforged.core.math.Quat;
@@ -95,13 +96,13 @@ public final class PortalRenderer {
     *///?}
 
     private static void renderViews(Camera camera, Matrix4f projection, float partialTick, Frustum frustum) {
-        if (RenderViews.isRenderingPortalView() || LevelScope.active()) {
+        if (RenderViews.isRenderingPortalView() || LevelScope.active() || RendererCompat.viewsOff()) {
             return;
         }
         CrossingStats.frame();
         long started = System.nanoTime();
         try {
-            drawViews(camera, projection, partialTick, frustum);
+            drawViews(Minecraft.getInstance().gameRenderer.getMainCamera(), projection, partialTick, frustum);
         } finally {
             long took = System.nanoTime() - started;
             CrossingStats.viewsTook(took);
@@ -473,6 +474,7 @@ import net.night.ipreforged.bridge.Convert;
 import net.night.ipreforged.bridge.Ids;
 import net.night.ipreforged.client.LevelScope;
 import net.night.ipreforged.client.dev.CrossingStats;
+import net.night.ipreforged.compat.RendererCompat;
 import net.night.ipreforged.compat.SodiumProjection;
 import net.night.ipreforged.core.geom.Rect2D;
 import net.night.ipreforged.core.math.LookAngles;
@@ -591,7 +593,7 @@ public final class PortalRenderer {
     }
 
     public static void render(Camera camera, DeltaTracker delta, CameraRenderState mainState) {
-        if (RenderViews.isRenderingPortalView() || LevelScope.active()) {
+        if (RenderViews.isRenderingPortalView() || LevelScope.active() || RendererCompat.viewsOff()) {
             return;
         }
         CrossingStats.frame();

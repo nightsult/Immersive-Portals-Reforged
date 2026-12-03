@@ -13,6 +13,7 @@ import net.night.ipreforged.server.RemoteViews;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 
 import java.util.ArrayList;
@@ -45,20 +46,28 @@ public abstract class ChunkHolderMixin {
 
     @WrapMethod(method = "broadcast", require = 0)
     private void ipreforged$servePortalViewers(List<ServerPlayer> players, Packet<?> packet, Operation<Void> original) {
-        List<ServerPlayer> local = players;
-        if (levelHeightAccessor instanceof ServerLevel level) {
-            for (int i = 0; i < players.size(); i++) {
-                ServerPlayer player = players.get(i);
-                if (player.level() != level) {
-                    if (local == players) {
-                        local = new ArrayList<>(players.subList(0, i));
-                    }
-                    RemoteViews.forward(player, level, packet);
-                } else if (local != players) {
-                    local.add(player);
-                }
+        if (!(levelHeightAccessor instanceof ServerLevel level) || !hasPlayerElsewhere(players, level)) {
+            original.call(players, packet);
+            return;
+        }
+        List<ServerPlayer> local = new ArrayList<>(players.size());
+        for (ServerPlayer player : players) {
+            if (player.level() == level) {
+                local.add(player);
+            } else {
+                RemoteViews.forward(player, level, packet);
             }
         }
         original.call(local, packet);
+    }
+
+    @Unique
+    private static boolean hasPlayerElsewhere(List<ServerPlayer> players, ServerLevel level) {
+        for (ServerPlayer player : players) {
+            if (player.level() != level) {
+                return true;
+            }
+        }
+        return false;
     }
 }
