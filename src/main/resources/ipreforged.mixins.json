@@ -21,6 +21,7 @@
     "client.ChunkCompileLimiterMixin",
     "client.FrameCrossingMixin",
     "client.FrustumMixin",
+    "client.GameRendererCameraAccess",
     "client.GameRendererFogAccess",
     "client.GameRendererTargetAccess",
     "client.GameRendererViewHookMixin",

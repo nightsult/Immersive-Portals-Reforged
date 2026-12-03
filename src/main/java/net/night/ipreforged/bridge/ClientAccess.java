@@ -4,6 +4,7 @@ import com.mojang.blaze3d.pipeline.RenderTarget;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
+import net.night.ipreforged.mixin.client.GameRendererCameraAccess;
 //? if >=26.3 {
 /*import net.night.ipreforged.mixin.client.GameRendererTargetAccess;
 *///?} else {
@@ -53,6 +54,10 @@ public final class ClientAccess {
         *///?} else {
         return mc.gameRenderer.getMainCamera();
         //?}
+    }
+
+    public static void setMainCamera(Minecraft mc, Camera camera) {
+        ((GameRendererCameraAccess) mc.gameRenderer).ipreforged$setMainCamera(camera);
     }
 
     public static boolean hudHidden(Minecraft mc) {

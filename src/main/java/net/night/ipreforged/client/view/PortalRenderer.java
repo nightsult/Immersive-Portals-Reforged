@@ -19,9 +19,11 @@ import net.minecraft.world.phys.Vec3;
 import net.night.ipreforged.Reforged;
 import net.night.ipreforged.api.client.RenderViews;
 import net.night.ipreforged.api.client.ViewInfo;
+import net.night.ipreforged.bridge.ClientAccess;
 import net.night.ipreforged.bridge.Convert;
 import net.night.ipreforged.client.LevelScope;
 import net.night.ipreforged.client.dev.CrossingStats;
+import net.night.ipreforged.compat.IrisCompat;
 import net.night.ipreforged.compat.RendererCompat;
 import net.night.ipreforged.core.geom.Rect2D;
 import net.night.ipreforged.core.math.LookAngles;
@@ -301,10 +303,17 @@ public final class PortalRenderer {
         Matrix3f mainInverseViewRotation = new Matrix3f(RenderSystem.getInverseViewRotationMatrix());
         *///?}
         LightTexture light = mc.gameRenderer.lightTexture();
+        Camera mainCamera = ClientAccess.mainCamera(mc);
+        boolean lendCamera = IrisCompat.shaderPackInUse();
         try {
             try (LevelScope scope = world.scope()) {
+                if (lendCamera) {
+                    ClientAccess.setMainCamera(mc, VIEW_CAMERA);
+                }
                 ((MinecraftAccessor) mc).ipreforged$setMainRenderTarget(viewTarget);
                 viewTarget.bindWrite(true);
+                // a shader pack's final pass leaves depth writes off, so the level's clear would keep the old depth
+                RenderSystem.depthMask(true);
                 ((LightmapAccess) light).ipreforged$setNeedsUpdate(true);
                 light.updateLightTexture(partialTick);
                 //? if =1.21.1 {
@@ -327,6 +336,9 @@ public final class PortalRenderer {
                 *///?}
             }
         } finally {
+            if (lendCamera) {
+                ClientAccess.setMainCamera(mc, mainCamera);
+            }
             //? if =1.21.1 {
             modelView.popMatrix();
             //?} else {
@@ -474,6 +486,7 @@ import net.night.ipreforged.bridge.Convert;
 import net.night.ipreforged.bridge.Ids;
 import net.night.ipreforged.client.LevelScope;
 import net.night.ipreforged.client.dev.CrossingStats;
+import net.night.ipreforged.compat.IrisCompat;
 import net.night.ipreforged.compat.RendererCompat;
 import net.night.ipreforged.compat.SodiumProjection;
 import net.night.ipreforged.core.geom.Rect2D;
@@ -778,6 +791,11 @@ public final class PortalRenderer {
                 FogRenderer mainFog = fogs.ipreforged$fogRenderer();
                 fogs.ipreforged$setFogRenderer(fog);
                 SodiumProjection.Saved lentProjection = SodiumProjection.apply(mc.gameRenderer, viewProjection);
+                Camera mainCamera = ClientAccess.mainCamera(mc);
+                boolean lendCamera = IrisCompat.shaderPackInUse();
+                if (lendCamera) {
+                    ClientAccess.setMainCamera(mc, viewCamera);
+                }
                 try {
                     //? if >=26.3 {
                     /^viewCamera.extractRenderState(cameraState, delta);
@@ -802,6 +820,9 @@ public final class PortalRenderer {
                     renderer.endFrame();
                     //?}
                 } finally {
+                    if (lendCamera) {
+                        ClientAccess.setMainCamera(mc, mainCamera);
+                    }
                     SodiumProjection.restore(lentProjection);
                     fogs.ipreforged$setFogRenderer(mainFog);
                 }
