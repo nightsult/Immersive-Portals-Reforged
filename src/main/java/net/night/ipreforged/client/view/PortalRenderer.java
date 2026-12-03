@@ -23,6 +23,7 @@ import net.night.ipreforged.bridge.ClientAccess;
 import net.night.ipreforged.bridge.Convert;
 import net.night.ipreforged.client.LevelScope;
 import net.night.ipreforged.client.dev.CrossingStats;
+import net.night.ipreforged.client.dev.DevSmokeTest;
 import net.night.ipreforged.compat.IrisCompat;
 import net.night.ipreforged.compat.RendererCompat;
 import net.night.ipreforged.core.geom.Rect2D;
@@ -98,6 +99,7 @@ public final class PortalRenderer {
     *///?}
 
     private static void renderViews(Camera camera, Matrix4f projection, float partialTick, Frustum frustum) {
+        DevSmokeTest.frameDrawn(Minecraft.getInstance());
         if (RenderViews.isRenderingPortalView() || LevelScope.active() || RendererCompat.viewsOff()) {
             return;
         }
@@ -486,6 +488,7 @@ import net.night.ipreforged.bridge.Convert;
 import net.night.ipreforged.bridge.Ids;
 import net.night.ipreforged.client.LevelScope;
 import net.night.ipreforged.client.dev.CrossingStats;
+import net.night.ipreforged.client.dev.DevSmokeTest;
 import net.night.ipreforged.compat.IrisCompat;
 import net.night.ipreforged.compat.RendererCompat;
 import net.night.ipreforged.compat.SodiumProjection;
@@ -606,6 +609,7 @@ public final class PortalRenderer {
     }
 
     public static void render(Camera camera, DeltaTracker delta, CameraRenderState mainState) {
+        DevSmokeTest.frameDrawn(Minecraft.getInstance());
         if (RenderViews.isRenderingPortalView() || LevelScope.active() || RendererCompat.viewsOff()) {
             return;
         }

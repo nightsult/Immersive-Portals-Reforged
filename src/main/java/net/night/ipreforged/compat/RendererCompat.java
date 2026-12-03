@@ -18,6 +18,10 @@ public final class RendererCompat {
         return VULKAN;
     }
 
+    public static boolean drawsWithVulkan() {
+        return VULKAN;
+    }
+
     public static boolean viewsOff() {
         if (!VULKAN) {
             return false;

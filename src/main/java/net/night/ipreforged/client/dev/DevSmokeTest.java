@@ -17,6 +17,7 @@ import net.night.ipreforged.bridge.ClientAccess;
 import net.night.ipreforged.bridge.Convert;
 import net.night.ipreforged.client.view.RemoteLevelManager;
 import net.night.ipreforged.client.view.PortalRenderer;
+import net.night.ipreforged.compat.RendererCompat;
 import net.night.ipreforged.content.ReforgedContent;
 import net.night.ipreforged.core.geom.Rect2D;
 import net.night.ipreforged.core.math.Vec3D;
@@ -67,6 +68,7 @@ public final class DevSmokeTest {
     private static boolean flipPending;
     private static Level lastLevel;
 
+    private static String pendingShot;
     private static int stage;
     private static int ticks;
     private static int life;
@@ -615,7 +617,24 @@ public final class DevSmokeTest {
         mc.player.connection.sendCommand(command);
     }
 
+    public static void frameDrawn(Minecraft mc) {
+        if (pendingShot != null) {
+            String name = pendingShot;
+            pendingShot = null;
+            grab(mc, name);
+        }
+    }
+
     private static void shot(Minecraft mc, String name) {
+        if (RendererCompat.drawsWithVulkan()) {
+            // VulkanMod only holds the picture while the frame is being drawn
+            pendingShot = name;
+            return;
+        }
+        grab(mc, name);
+    }
+
+    private static void grab(Minecraft mc, String name) {
         //? if >=1.21.2 {
         /*Screenshot.grab(mc.gameDirectory, name, ClientAccess.mainTarget(mc), 1, message -> log("screenshot: " + message.getString()));
         *///?} else {
