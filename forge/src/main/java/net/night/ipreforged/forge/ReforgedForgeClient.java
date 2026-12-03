@@ -2,7 +2,6 @@ package net.night.ipreforged.forge;
 
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import net.minecraft.client.renderer.ShaderInstance;
-import net.minecraft.client.renderer.entity.NoopRenderer;
 import net.minecraftforge.client.event.EntityRenderersEvent;
 import net.minecraftforge.client.event.RegisterShadersEvent;
 import net.minecraftforge.client.event.RenderLevelStageEvent;
@@ -15,6 +14,7 @@ import net.night.ipreforged.Reforged;
 import net.night.ipreforged.bridge.Ids;
 import net.night.ipreforged.client.ClientRpc;
 import net.night.ipreforged.client.ClientHooks;
+import net.night.ipreforged.client.view.PortalEntityRenderer;
 import net.night.ipreforged.client.view.RemoteLevelManager;
 import net.night.ipreforged.client.view.PortalRenderer;
 import net.night.ipreforged.content.ReforgedContent;
@@ -32,7 +32,7 @@ final class ReforgedForgeClient {
 
     static void init(IEventBus modBus) {
         modBus.addListener(EventPriority.NORMAL, false, EntityRenderersEvent.RegisterRenderers.class,
-            e -> e.registerEntityRenderer(ReforgedContent.portalType(), NoopRenderer::new));
+            e -> e.registerEntityRenderer(ReforgedContent.portalType(), PortalEntityRenderer::new));
         MinecraftForge.EVENT_BUS.addListener(EventPriority.NORMAL, false, TickEvent.ClientTickEvent.class, e -> {
             if (e.phase == TickEvent.Phase.END) {
                 ClientHooks.onClientTickEnd();

@@ -1,12 +1,12 @@
 package net.night.ipreforged.neoforge;
 
-import net.minecraft.client.renderer.entity.NoopRenderer;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.night.ipreforged.client.ClientRpc;
 import net.night.ipreforged.client.ClientHooks;
+import net.night.ipreforged.client.view.PortalEntityRenderer;
 import net.night.ipreforged.client.view.RemoteLevelManager;
 import net.night.ipreforged.content.ReforgedContent;
 import net.night.ipreforged.net.RpcPayload;
@@ -32,7 +32,7 @@ final class ReforgedNeoForgeClient {
 
     static void init(IEventBus modBus) {
         modBus.addListener(EntityRenderersEvent.RegisterRenderers.class,
-            e -> e.registerEntityRenderer(ReforgedContent.portalType(), NoopRenderer::new));
+            e -> e.registerEntityRenderer(ReforgedContent.portalType(), PortalEntityRenderer::new));
         NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, e -> ClientHooks.onClientTickEnd());
 
         //? if <1.21.2 {

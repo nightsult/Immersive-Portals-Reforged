@@ -4,10 +4,10 @@ import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;
-import net.minecraft.client.renderer.entity.NoopRenderer;
 import net.night.ipreforged.Reforged;
 import net.night.ipreforged.client.ClientRpc;
 import net.night.ipreforged.client.ClientHooks;
+import net.night.ipreforged.client.view.PortalEntityRenderer;
 import net.night.ipreforged.client.view.RemoteLevelManager;
 import net.night.ipreforged.content.ReforgedContent;
 import net.night.ipreforged.net.RpcPayload;
@@ -27,7 +27,7 @@ public final class ReforgedFabricClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         Reforged.initClient();
-        EntityRendererRegistry.register(ReforgedContent.portalType(), NoopRenderer::new);
+        EntityRendererRegistry.register(ReforgedContent.portalType(), PortalEntityRenderer::new);
         ClientTickEvents.END_CLIENT_TICK.register(client -> ClientHooks.onClientTickEnd());
 
         //? if >=1.21 {
