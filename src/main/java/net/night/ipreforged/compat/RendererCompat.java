@@ -1,5 +1,8 @@
 package net.night.ipreforged.compat;
 
+import net.minecraft.ChatFormatting;
+import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.level.Level;
 import net.night.ipreforged.Reforged;
 
@@ -8,10 +11,25 @@ import java.lang.reflect.Method;
 public final class RendererCompat {
 
     private static final boolean VULKAN = present("net.vulkanmod.Initializer");
+    private static final String VULKAN_NOTICE = "[Immersive Portals Reforged] VulkanMod is installed: portals still take you"
+        + " across, but you can't see through them. Their openings show a Nether portal surface instead.";
     private static boolean announced;
+    private static boolean noticeShown;
     private static boolean chunkMapFailed;
 
     private RendererCompat() {
+    }
+
+    public static void tickClient(Minecraft mc) {
+        if (!VULKAN) {
+            return;
+        }
+        if (mc.level == null) {
+            noticeShown = false;
+        } else if (!noticeShown && mc.player != null) {
+            noticeShown = true;
+            mc.player.sendSystemMessage(Component.literal(VULKAN_NOTICE).withStyle(ChatFormatting.YELLOW));
+        }
     }
 
     public static boolean sharedTerrainRenderer() {

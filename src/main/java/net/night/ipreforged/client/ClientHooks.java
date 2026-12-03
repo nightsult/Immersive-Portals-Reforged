@@ -7,6 +7,7 @@ import net.minecraft.world.phys.AABB;
 import net.night.ipreforged.Reforged;
 import net.night.ipreforged.client.dev.DevSmokeTest;
 import net.night.ipreforged.client.view.PortalOpenAnimation;
+import net.night.ipreforged.compat.RendererCompat;
 import net.night.ipreforged.core.geom.Rect2D;
 import net.night.ipreforged.core.math.Vec3D;
 import net.night.ipreforged.core.portal.GroupRole;
@@ -30,6 +31,7 @@ public final class ClientHooks {
         if (DevSmokeTest.enabled()) {
             DevSmokeTest.tick(mc);
         }
+        RendererCompat.tickClient(mc);
         ClientLevel level = mc.level;
         if (level == null) {
             try (ProfiledSection ignored = Reforged.PROFILER.start("client_levels")) {
