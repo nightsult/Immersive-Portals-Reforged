@@ -13,6 +13,8 @@ fun prop(key: String): String =
     requireNotNull(common.findProperty(key)?.toString()) { "Missing property '$key' for Minecraft $mcVersion" }
 
 val javaVersion: Int = prop("mc.java").toInt()
+val extraMods: List<String> = providers.gradleProperty("ipreforged.mods").orNull
+    ?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
 
 group = "${prop("mod.group")}.neoforge"
 version = "${prop("mod.version")}+$mcVersion"
@@ -80,6 +82,9 @@ dependencies {
     if (providers.gradleProperty("ipreforged.sodium").isPresent) {
         val sodium = "maven.modrinth:sodium:${prop("deps.sodium_neoforge")}"
         if (!unobfuscated) "modLocalRuntime"(sodium) else "localRuntime"(sodium)
+    }
+    for (mod in extraMods) {
+        if (!unobfuscated) "modLocalRuntime"("maven.modrinth:$mod") else "localRuntime"("maven.modrinth:$mod")
     }
 }
 

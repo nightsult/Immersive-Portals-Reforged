@@ -13,6 +13,9 @@ fun prop(key: String): String =
     requireNotNull(common.findProperty(key)?.toString()) { "Missing property '$key' for Minecraft $mcVersion" }
 
 val javaVersion: Int = prop("mc.java").toInt()
+val extraMods: List<String> = providers.gradleProperty("ipreforged.mods").orNull
+    ?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
+val prodRun: Boolean = providers.gradleProperty("ipreforged.prod").isPresent
 
 group = "${prop("mod.group")}.fabric"
 version = "${prop("mod.version")}+$mcVersion"
@@ -42,6 +45,11 @@ val shadowBundle: Configuration = configurations.create("shadowBundle") {
     isCanBeConsumed = false
     isCanBeResolved = true
 }
+val prodMods: Configuration = configurations.create("prodMods") {
+    isCanBeConsumed = false
+    isCanBeResolved = true
+    isTransitive = false
+}
 configurations {
     compileClasspath.get().extendsFrom(commonBundle)
     runtimeClasspath.get().extendsFrom(commonBundle)
@@ -59,7 +67,7 @@ loom {
         val scenario = providers.gradleProperty("ipreforged.devtest").get().ifBlank { "true" }
         runConfigs.named("client") { vmArg("-Dipreforged.devtest=$scenario") }
     }
-    if (providers.gradleProperty("ipreforged.sodium").isPresent) {
+    if (providers.gradleProperty("ipreforged.sodium").isPresent || extraMods.any { it.startsWith("sodium:") }) {
         runConfigs.named("client") { vmArg("-Dsodium.checks.issue2561=false") }
     }
 }
@@ -85,6 +93,27 @@ dependencies {
     if (providers.gradleProperty("ipreforged.sodium").isPresent) {
         val sodium = "maven.modrinth:sodium:${prop("deps.sodium_fabric")}"
         if (!unobfuscated) "modLocalRuntime"(sodium) else "localRuntime"(sodium)
+    }
+    for (mod in extraMods) {
+        when {
+            prodRun -> prodMods("maven.modrinth:$mod")
+            !unobfuscated -> "modLocalRuntime"("maven.modrinth:$mod")
+            else -> "localRuntime"("maven.modrinth:$mod")
+        }
+    }
+    prodMods(nightlib)
+    prodMods("net.fabricmc.fabric-api:fabric-api:${prop("deps.fabric_api")}")
+}
+
+if (!unobfuscated) {
+    tasks.register<net.fabricmc.loom.task.prod.ClientProductionRunTask>("prodClient") {
+        doNotTrackState("runs the game")
+        mods.from(tasks.named("remapJar"))
+        mods.from(prodMods)
+        runDir.set(rootProject.layout.projectDirectory.dir("run/prod-fabric-$mcVersion"))
+        jvmArgs.add("-Dipreforged.devrun=true")
+        jvmArgs.add("-Dsodium.checks.issue2561=false")
+        providers.gradleProperty("ipreforged.devtest").orNull?.let { jvmArgs.add("-Dipreforged.devtest=${it.ifBlank { "true" }}") }
     }
 }
 

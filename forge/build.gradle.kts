@@ -13,6 +13,12 @@ fun prop(key: String): String =
 
 val javaVersion: Int = prop("mc.java").toInt()
 val modId = prop("mod.id")
+val extraMods: List<String> = providers.gradleProperty("ipreforged.mods").orNull
+    ?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
+val extraModFiles: List<String> = providers.gradleProperty("ipreforged.modfiles").orNull
+    ?.split(';')?.filter { it.isNotBlank() }.orEmpty()
+val extraLibFiles: List<String> = providers.gradleProperty("ipreforged.libfiles").orNull
+    ?.split(';')?.filter { it.isNotBlank() }.orEmpty()
 
 group = "${prop("mod.group")}.forge"
 version = "${prop("mod.version")}+$mcVersion"
@@ -29,6 +35,10 @@ repositories {
     maven("https://maven.parchmentmc.org") { name = "ParchmentMC" }
     maven("https://nightsult.github.io/NightLib/maven") { name = "NightLib" }
     maven("https://maven.architectury.dev") { name = "Architectury" }
+    exclusiveContent {
+        forRepository { maven("https://api.modrinth.com/maven") { name = "Modrinth" } }
+        filter { includeGroup("maven.modrinth") }
+    }
 }
 
 val commonBundle: Configuration = configurations.create("commonBundle") {
@@ -75,6 +85,9 @@ dependencies {
     commonBundle(project(common.path, "namedElements")) { isTransitive = false }
     shadowBundle(project(common.path, "transformProductionForge")) { isTransitive = false }
     "modImplementation"("net.night:NightLib-forge-$mcVersion:${prop("deps.nightlib")}")
+    for (mod in extraMods) "modLocalRuntime"("maven.modrinth:$mod")
+    for (file in extraModFiles) "modLocalRuntime"(files(file))
+    for (file in extraLibFiles) "forgeRuntimeLibrary"(files(file))
 }
 
 java {
