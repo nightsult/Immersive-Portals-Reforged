@@ -50,7 +50,8 @@ public final class DevSmokeTest {
     private static final boolean QUICKPONG = SCENARIO.equals("quickpong");
     private static final boolean STRIP = SCENARIO.equals("strip");
     private static final boolean NETHERPONG = SCENARIO.equals("netherpong") || MOBPONG || QUICKPONG || STRIP;
-    private static final boolean NETHER = SCENARIO.equals("nether") || NETHERPONG;
+    private static final boolean TWIN = SCENARIO.equals("twin");
+    private static final boolean NETHER = SCENARIO.equals("nether") || NETHERPONG || TWIN;
     private static final boolean RETURN = SCENARIO.equals("return");
     private static final boolean RESUME = SCENARIO.equals("resume");
     private static final boolean WALK = SCENARIO.equals("walk");
@@ -161,7 +162,13 @@ public final class DevSmokeTest {
                     if (TO_OVERWORLD) {
                         command(mc, "fill ~-2 ~-3 ~-3 ~3 ~4 ~6 air");
                     }
-                    if (FRAME) {
+                    if (TWIN) {
+                        command(mc, "fill ~-1 ~-2 ~2 ~5 ~3 ~2 obsidian");
+                        command(mc, "fill ~ ~-1 ~2 ~1 ~2 ~2 air");
+                        command(mc, "fill ~3 ~-1 ~2 ~4 ~2 ~2 air");
+                        command(mc, "setblock ~ ~-1 ~2 fire");
+                        command(mc, "setblock ~3 ~-1 ~2 fire");
+                    } else if (FRAME) {
                         command(mc, "fill ~-1 ~-2 ~2 ~2 ~3 ~2 obsidian");
                         command(mc, "fill ~ ~-1 ~2 ~1 ~2 ~2 air");
                         command(mc, "setblock ~ ~-1 ~2 fire");
@@ -193,6 +200,9 @@ public final class DevSmokeTest {
                         checkFarSide(mc);
                     }
                 }
+                if (TWIN && ticks == 250) {
+                    command(mc, "tp @s ~2 ~ ~-3 0 0");
+                }
                 if (ticks > 300) {
                     log("before crossing: remote levels=" + RemoteLevelManager.count() + ", views last frame=" + PortalRenderer.viewsLastFrame()
                         + ", portals nearby=" + portalsNearby(mc));
@@ -200,7 +210,12 @@ public final class DevSmokeTest {
                         log("light here: " + portalLight(mc));
                     }
                     shot(mc, "ipr-devtest-1-portal.png");
-                    next();
+                    if (TWIN) {
+                        stage = STOP;
+                        ticks = 0;
+                    } else {
+                        next();
+                    }
                 }
             }
             case 4 -> {
