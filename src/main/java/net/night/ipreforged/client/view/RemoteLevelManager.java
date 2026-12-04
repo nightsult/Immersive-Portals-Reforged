@@ -10,6 +10,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
 import net.minecraft.core.SectionPos;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.network.protocol.game.ClientboundForgetLevelChunkPacket;
 import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;
 import net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket;
 import net.minecraft.resources.ResourceKey;
@@ -24,6 +25,7 @@ import net.night.ipreforged.bridge.Ids;
 import net.night.ipreforged.client.LevelScope;
 import net.night.ipreforged.client.dev.FrameRecorder;
 import net.night.ipreforged.client.dev.CrossingStats;
+import net.night.ipreforged.compat.FarsightCompat;
 import net.night.ipreforged.compat.RendererCompat;
 import net.night.ipreforged.core.math.LookAngles;
 import net.night.ipreforged.core.math.Vec3D;
@@ -182,10 +184,15 @@ public final class RemoteLevelManager {
         if (p.packet() instanceof ClientboundLevelChunkWithLightPacket) {
             CrossingStats.remotePacket();
         }
+        boolean direct = p.packet() instanceof ClientboundForgetLevelChunkPacket && FarsightCompat.unloadDirectly(true);
         try (LevelScope scope = own ? LevelScope.enterMain(mc) : world.scope()) {
             p.packet().handle(mc.getConnection());
         } catch (RuntimeException e) {
             Reforged.LOG.warn("Failed to apply remote packet for {}: {}", p.dimension(), e.toString());
+        } finally {
+            if (direct) {
+                FarsightCompat.unloadDirectly(false);
+            }
         }
     }
 
