@@ -12,6 +12,7 @@ import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.WorldDataConfiguration;
 import net.minecraft.world.level.levelgen.WorldOptions;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
+import net.minecraft.world.phys.Vec3;
 import net.night.ipreforged.Reforged;
 import net.night.ipreforged.bridge.ClientAccess;
 import net.night.ipreforged.bridge.Convert;
@@ -54,13 +55,15 @@ public final class DevSmokeTest {
     private static final boolean RESUME = SCENARIO.equals("resume");
     private static final boolean WALK = SCENARIO.equals("walk");
     private static final boolean INSIDE = SCENARIO.equals("inside");
+    private static final boolean RELIGHT = SCENARIO.equals("relight");
     private static final int SWEEP = 72;
     private static int sweepTicks;
-    private static final boolean TO_OVERWORLD = RETURN || RESUME || WALK || INSIDE;
+    private static final boolean TO_OVERWORLD = RETURN || RESUME || WALK || INSIDE || RELIGHT;
     private static final boolean FRAME = NETHER || TO_OVERWORLD;
     private static final boolean PINGPONG = SCENARIO.equals("pingpong") || NETHERPONG;
     private static final int CROSSINGS = STRIP ? 6 : 40;
     private static final int STOP = 7;
+    private static final int RELIT = 10;
 
     private static int crossings;
     private static int sinceCrossing;
@@ -130,7 +133,7 @@ public final class DevSmokeTest {
                     command(mc, "gamerule doDaylightCycle false");
                     command(mc, "gamerule doWeatherCycle false");
                     //?}
-                    if (RETURN || WALK || INSIDE || (RESUME && mc.level.dimension() != Level.NETHER)) {
+                    if (RETURN || RELIGHT || WALK || INSIDE || (RESUME && mc.level.dimension() != Level.NETHER)) {
                         command(mc, "execute in minecraft:the_nether run tp @s 0 100 0 0 0");
                     } else if (RESUME) {
                         mc.player.setYRot(0.0F);
@@ -284,7 +287,62 @@ public final class DevSmokeTest {
                             Thread.currentThread().interrupt();
                         }
                     }
+                    if (RELIGHT) {
+                        stage = RELIT;
+                        ticks = 0;
+                    } else {
+                        next();
+                    }
+                }
+            }
+            case RELIT -> {
+                fly(mc);
+                if (ticks == 1) {
+                    command(mc, "tp @s ~4 100 ~ 180 0");
+                } else if (ticks == 5) {
+                    command(mc, "fill ~-2 ~-3 ~-5 ~3 ~4 ~1 air");
+                    command(mc, "fill ~-1 ~-2 ~-2 ~2 ~3 ~-2 obsidian");
+                    command(mc, "fill ~ ~-1 ~-2 ~1 ~2 ~-2 air");
+                    command(mc, "setblock ~ ~-1 ~-2 fire");
+                    log("lit a new frame next to the broken one");
+                } else if (ticks > 300) {
+                    log("relit: remote levels=" + RemoteLevelManager.count() + ", views last frame=" + PortalRenderer.viewsLastFrame()
+                        + ", portals nearby=" + portalsNearby(mc));
+                    log("light here: " + portalLight(mc));
+                    shot(mc, "ipr-devtest-5-relit-portal.png");
                     next();
+                }
+            }
+            case RELIT + 1 -> {
+                fly(mc);
+                if (mc.level.dimension() == Level.NETHER) {
+                    log("crossed the new portal into " + Convert.dimensionId(mc.level.dimension()) + " at " + mc.player.position());
+                    next();
+                } else if (ticks <= 60) {
+                    mc.player.setDeltaMovement(0, mc.player.getDeltaMovement().y, -0.25);
+                } else if (ticks > 400) {
+                    log("FAILED: did not cross the new portal (now in " + Convert.dimensionId(mc.level.dimension())
+                        + " at " + mc.player.position() + ")");
+                    stage = STOP;
+                    ticks = 0;
+                }
+            }
+            case RELIT + 2 -> {
+                fly(mc);
+                Vec3 look = mc.player.getLookAngle();
+                double push = ticks <= 6 ? 0.25 : 0.0;
+                mc.player.setDeltaMovement(look.x * push, mc.player.getDeltaMovement().y, look.z * push);
+                if (ticks == 8) {
+                    shot(mc, "ipr-devtest-6-relit-ahead.png");
+                } else if (ticks == 10) {
+                    mc.player.setYRot(mc.player.getYRot() + 180.0F);
+                    mc.player.setXRot(0.0F);
+                } else if (ticks > 60) {
+                    log("after the new portal: remote levels=" + RemoteLevelManager.count() + ", views last frame="
+                        + PortalRenderer.viewsLastFrame() + ", portals nearby=" + portalsNearby(mc));
+                    shot(mc, "ipr-devtest-7-relit-way-back.png");
+                    stage = STOP;
+                    ticks = 0;
                 }
             }
             case 7 -> {
