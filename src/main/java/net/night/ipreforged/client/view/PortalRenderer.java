@@ -316,7 +316,6 @@ public final class PortalRenderer {
                 }
                 ((MinecraftAccessor) mc).ipreforged$setMainRenderTarget(viewTarget);
                 viewTarget.bindWrite(true);
-                // a shader pack's final pass leaves depth writes off, so the level's clear would keep the old depth
                 RenderSystem.depthMask(true);
                 ((LightmapAccess) light).ipreforged$setNeedsUpdate(true);
                 light.updateLightTexture(partialTick);
@@ -342,6 +341,13 @@ public final class PortalRenderer {
                 world.renderer().renderLevel(viewPose, partialTick, Util.getNanos(), false, VIEW_CAMERA, mc.gameRenderer,
                     mc.gameRenderer.lightTexture(), viewProjection);
                 *///?}
+                if (DevSmokeTest.enabled()) {
+                    //? if =1.21.1 {
+                    DevSmokeTest.viewDrawn(eye, world.renderer().getSectionStatistics());
+                    //?} else {
+                    /*DevSmokeTest.viewDrawn(eye, world.renderer().getChunkStatistics());
+                    *///?}
+                }
             }
         } finally {
             SharedCulling.exit();
@@ -649,7 +655,7 @@ public final class PortalRenderer {
         RemoteLevelManager.RemoteWorld closeUpWorld = closeUp == null ? null : RemoteLevelManager.get(closeUp.targetDimension());
         if (closeUpWorld != null && PortalOpenAnimation.openness(closeUp, closeUpWorld) >= 1.0F) {
             ensureResources(mc);
-            closeUpWorld.kit().elect(closeUp.id(), false);
+            TerrainGrids.assign(List.of(closeUp), eye);
             try {
                 drawn.put(closeUpWorld, 1);
                 renderView(mc, closeUpWorld, closeUpWorld.kit().slot(0), closeUp, camera, projection, delta, partialTick, false);
@@ -678,7 +684,11 @@ public final class PortalRenderer {
             return;
         }
         ensureResources(mc);
-        SharedCulling.elect(plan.roots());
+        List<PortalSnapshot> views = new ArrayList<>(plan.roots().size());
+        for (ViewPlanner.Node node : plan.roots()) {
+            views.add(node.portal());
+        }
+        TerrainGrids.assign(views, eye);
         Matrix4f viewRotation = new Matrix4f(mainState.viewRotationMatrix);
         for (ViewPlanner.Node node : plan.roots()) {
             PortalSnapshot portal = node.portal();
@@ -799,14 +809,6 @@ public final class PortalRenderer {
                 RenderSystem.setProjectionMatrix(viewProjectionBuffer.getBuffer(viewProjection), ProjectionType.PERSPECTIVE);
 
                 LevelRenderer renderer = world.renderer();
-                if (!portal.id().equals(kit.culledFor)) {
-                    kit.culledFor = portal.id();
-                    //? if >=26.3 {
-                    /^((SectionOcclusionGraphAccess) renderer.sectionOcclusionGraph()).ipreforged$needsFrustumUpdate().set(true);
-                    ^///?} else {
-                    ((SectionOcclusionGraphAccess) renderer.getSectionOcclusionGraph()).ipreforged$needsFrustumUpdate().set(true);
-                    //?}
-                }
                 LevelRenderState state = ((LevelRendererStateAccessor) renderer).ipreforged$levelRenderState();
                 CameraRenderState cameraState = state.cameraRenderState;
                 FogData viewFog = fog.setupFog(viewCamera, mc.options.getEffectiveRenderDistance(), delta, 0.0F, world.level());
@@ -820,8 +822,17 @@ public final class PortalRenderer {
                 if (lendCamera) {
                     ClientAccess.setMainCamera(mc, viewCamera);
                 }
-                SharedCulling.enter(!portal.id().equals(kit.leader), false);
+                TerrainGrid grid = TerrainGrids.enter(world, portal.id());
                 try {
+                    if (!portal.id().equals(grid.culledFor)) {
+                        grid.culledFor = portal.id();
+                        //? if >=26.3 {
+                        /^((SectionOcclusionGraphAccess) renderer.sectionOcclusionGraph()).ipreforged$needsFrustumUpdate().set(true);
+                        ^///?} else {
+                        ((SectionOcclusionGraphAccess) renderer.getSectionOcclusionGraph()).ipreforged$needsFrustumUpdate().set(true);
+                        //?}
+                    }
+                    SharedCulling.enter(!portal.id().equals(grid.leader), false);
                     //? if >=26.3 {
                     /^viewCamera.extractRenderState(cameraState, delta);
                     cameraState.cullFrustum.set(viewCamera.getCullFrustum());
@@ -844,8 +855,16 @@ public final class PortalRenderer {
                         fog.getBuffer(FogRenderer.FogMode.WORLD), viewFog.color, true, state.chunkSectionsToRender);
                     renderer.endFrame();
                     //?}
+                    if (DevSmokeTest.enabled()) {
+                        //? if >=26.3 {
+                        /^DevSmokeTest.viewDrawn(eye, world.kit().extractor.sectionStatistics() + ", grid " + TerrainGrids.index(world, grid));
+                        ^///?} else {
+                        DevSmokeTest.viewDrawn(eye, renderer.getSectionStatistics() + ", grid " + TerrainGrids.index(world, grid));
+                        //?}
+                    }
                 } finally {
                     SharedCulling.exit();
+                    TerrainGrids.exit(world);
                     if (lendCamera) {
                         ClientAccess.setMainCamera(mc, mainCamera);
                     }

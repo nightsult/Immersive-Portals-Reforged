@@ -150,7 +150,6 @@ final class RemoteEntities {
 
     private static void pair(ServerPlayer player, String dim, TrackedEntityAccess tracked, IntSet ids) {
         int id = tracked.ipreforged$entity().getId();
-        // One bundle, like vanilla: a dropped item ticked before its data arrives has no stack and discards itself.
         List<Packet<?>> packets = new ArrayList<>();
         pairing.send(tracked.ipreforged$serverEntity(), player, packet -> collect(packet, packets));
         send(player, dim, packets);

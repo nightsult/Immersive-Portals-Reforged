@@ -34,9 +34,11 @@ import net.night.ipreforged.server.NetherPortalHandler;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.stream.Stream;
 //? if <1.21.2 {
@@ -61,6 +63,10 @@ public final class DevSmokeTest {
     private static final boolean WALK = SCENARIO.equals("walk");
     private static final boolean INSIDE = SCENARIO.equals("inside");
     private static final boolean RELIGHT = SCENARIO.equals("relight");
+    private static final boolean HUB = SCENARIO.equals("hub");
+    private static final int HUB_SPAN = hubSpan();
+    private static final List<String> VIEW_STATS = new ArrayList<>();
+    private static List<String> lastViewStats = List.of();
     private static final int SWEEP = 72;
     private static int sweepTicks;
     private static final boolean TO_OVERWORLD = RETURN || RESUME || WALK || INSIDE || RELIGHT;
@@ -138,7 +144,7 @@ public final class DevSmokeTest {
                     command(mc, "gamerule doDaylightCycle false");
                     command(mc, "gamerule doWeatherCycle false");
                     //?}
-                    if (RETURN || RELIGHT || WALK || INSIDE || (RESUME && mc.level.dimension() != Level.NETHER)) {
+                    if (RETURN || RELIGHT || WALK || INSIDE || HUB || (RESUME && mc.level.dimension() != Level.NETHER)) {
                         command(mc, "execute in minecraft:the_nether run tp @s 0 100 0 0 0");
                     } else if (RESUME) {
                         mc.player.setYRot(0.0F);
@@ -150,10 +156,14 @@ public final class DevSmokeTest {
                 }
             }
             case 2 -> {
-                boolean ready = TO_OVERWORLD
+                boolean ready = TO_OVERWORLD || HUB
                     ? mc.level.dimension() == Level.NETHER && ClientAccess.screen(mc) == null && ticks > 60
                     : mc.player.getY() > 190;
-                if (ready && (WALK || INSIDE)) {
+                if (ready && HUB) {
+                    fly(mc);
+                    buildHub(mc);
+                    next();
+                } else if (ready && (WALK || INSIDE)) {
                     fly(mc);
                     command(mc, "fill ~-3 ~-1 ~-3 ~4 ~-1 ~7 netherrack");
                     command(mc, "fill ~-3 ~ ~-3 ~4 ~5 ~7 air");
@@ -214,14 +224,20 @@ public final class DevSmokeTest {
                 if (TWIN && ticks == 250) {
                     command(mc, "tp @s ~2 ~ ~-3 0 0");
                 }
-                if (ticks > 300) {
+                if (HUB && ticks % 100 == 0) {
+                    log("hub views: " + lastViewStats);
+                }
+                if (ticks > (HUB ? 600 : 300)) {
                     log("before crossing: remote levels=" + RemoteLevelManager.count() + ", views last frame=" + PortalRenderer.viewsLastFrame()
                         + ", portals nearby=" + portalsNearby(mc));
                     if (FRAME) {
                         log("light here: " + portalLight(mc));
                     }
+                    if (HUB) {
+                        log(hubCheck());
+                    }
                     shot(mc, "ipr-devtest-1-portal.png");
-                    if (TWIN) {
+                    if (TWIN || HUB) {
                         stage = STOP;
                         ticks = 0;
                     } else {
@@ -783,6 +799,48 @@ public final class DevSmokeTest {
         }
     }
 
+    private static int hubSpan() {
+        try {
+            return Integer.parseInt(System.getenv().getOrDefault("IPR_HUB_SPAN", "2400"));
+        } catch (NumberFormatException e) {
+            return 2400;
+        }
+    }
+
+    private static void buildHub(Minecraft mc) {
+        BlockPos base = mc.player.blockPosition();
+        command(mc, "fill " + at(base, -6, -2, -5) + " " + at(base, 6, 5, 6) + " air");
+        command(mc, "tp @s " + at(base, -2, 0, 0) + " 0 0");
+        command(mc, "ipr make 3 4 minecraft:overworld 8 110 8 false false");
+        command(mc, "tp @s " + at(base, 2, 0, 0) + " 0 0");
+        command(mc, "ipr make 3 4 minecraft:overworld " + (8 + HUB_SPAN) + " 110 8 false false");
+        command(mc, "tp @s " + at(base, 0, 0, -3) + " 0 20");
+        log("hub: exits at x=8 and x=" + (8 + HUB_SPAN) + " in the Overworld");
+    }
+
+    private static String hubCheck() {
+        if (lastViewStats.size() < 2) {
+            return "hub: FAILED only " + lastViewStats.size() + " view(s) drawn: " + lastViewStats;
+        }
+        for (String stats : lastViewStats) {
+            int at = stats.indexOf("C: ");
+            int end = at < 0 ? -1 : stats.indexOf('/', at);
+            if (end < 0) {
+                return "hub: FAILED no section count in " + lastViewStats;
+            }
+            if (Integer.parseInt(stats.substring(at + 3, end).trim()) == 0) {
+                return "hub: FAILED a view drew no terrain: " + lastViewStats;
+            }
+        }
+        return "hub: every view drew terrain: " + lastViewStats;
+    }
+
+    public static void viewDrawn(Vec3D eye, String stats) {
+        if (ENABLED) {
+            VIEW_STATS.add(String.format(Locale.ROOT, "eye %.0f %.0f %.0f %s", eye.x(), eye.y(), eye.z(), stats));
+        }
+    }
+
     private static int portalsNearby(Minecraft mc) {
         return mc.level.getEntitiesOfClass(PortalEntity.class, mc.player.getBoundingBox().inflate(16.0)).size();
     }
@@ -856,6 +914,10 @@ public final class DevSmokeTest {
     }
 
     public static void frameDrawn(Minecraft mc) {
+        if (!VIEW_STATS.isEmpty()) {
+            lastViewStats = List.copyOf(VIEW_STATS);
+            VIEW_STATS.clear();
+        }
         if (pendingShot != null) {
             String name = pendingShot;
             pendingShot = null;
@@ -865,7 +927,6 @@ public final class DevSmokeTest {
 
     private static void shot(Minecraft mc, String name) {
         if (RendererCompat.drawsWithVulkan()) {
-            // VulkanMod only holds the picture while the frame is being drawn
             pendingShot = name;
             return;
         }

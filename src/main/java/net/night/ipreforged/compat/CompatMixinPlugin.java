@@ -20,7 +20,11 @@ public final class CompatMixinPlugin implements IMixinConfigPlugin {
         MIXINS + "client.LevelRendererViewMixin",
         MIXINS + "client.SharedCullingExtractorMixin",
         MIXINS + "client.SharedCullingGraphMixin",
-        MIXINS + "client.SharedCullingMixin"
+        MIXINS + "client.SharedCullingMixin",
+        MIXINS + "client.TerrainGridExtractorMixin",
+        MIXINS + "client.TerrainGridRendererMixin",
+        MIXINS + "client.TerrainTaskCameraMixin",
+        MIXINS + "client.TerrainTaskMixin"
     );
 
     private static final List<String> TERRAIN_REPLACERS = List.of(

@@ -58,6 +58,7 @@ final class RemoteViewsImpl {
     private static final int RETENTION_TICKS = 100;
     private static final int SENDS_PER_TICK = 16;
     private static final int CENTER_MARGIN = 4;
+    private static final int WINDOW_RADIUS_CAP = RemoteLevelPayload.MAX_RADIUS;
     private static final int NEAR_RADIUS_CAP = 12;
     private static final int EXIT_AREA_RADIUS = 3;
     private static final int ACTIVE_RADIUS = 2;
@@ -242,11 +243,15 @@ final class RemoteViewsImpl {
             if (level == null) {
                 continue;
             }
-            announce(player, viewer, level, e.getKey(), e.getValue());
+            announce(player, viewer, level, e.getKey(), e.getValue(), full.firstFocus(e.getKey()));
             if (!full.focusesOf(e.getKey()).isEmpty()) {
                 level.resetEmptyTime();
             }
+            int[] window = viewer.announced.get(e.getKey());
             for (long key : e.getValue()) {
+                if (!inWindow(window, key)) {
+                    continue;
+                }
                 int x = LoadPlan.keyX(key);
                 int z = LoadPlan.keyZ(key);
                 ChunkPos pos = new ChunkPos(x, z);
@@ -264,7 +269,7 @@ final class RemoteViewsImpl {
         }
     }
 
-    private static void announce(ServerPlayer player, Viewer viewer, ServerLevel level, String dim, Set<Long> keys) {
+    private static void announce(ServerPlayer player, Viewer viewer, ServerLevel level, String dim, Set<Long> keys, Long focus) {
         int minX = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE, minZ = Integer.MAX_VALUE, maxZ = Integer.MIN_VALUE;
         for (long k : keys) {
             int x = LoadPlan.keyX(k), z = LoadPlan.keyZ(k);
@@ -278,26 +283,59 @@ final class RemoteViewsImpl {
             && minZ >= prev[1] - prev[2] && maxZ <= prev[1] + prev[2]) {
             return;
         }
-        int cx = (minX + maxX) >> 1;
-        int cz = (minZ + maxZ) >> 1;
-        int radius = Math.max(2, Math.min(32, Math.max(maxX - cx, maxZ - cz) + CENTER_MARGIN));
-        viewer.announced.put(dim, new int[]{cx, cz, radius});
+        int[] window = window(keys, minX, maxX, minZ, maxZ, focus, prev);
+        if (prev != null && prev[0] == window[0] && prev[1] == window[1] && prev[2] == window[2]) {
+            return;
+        }
+        viewer.announced.put(dim, window);
         Set<Long> sent = viewer.sent.get(dim);
         if (sent != null) {
-            sent.removeIf(k -> {
-                long dx = LoadPlan.keyX(k) - cx;
-                long dz = LoadPlan.keyZ(k) - cz;
-                return dx * dx + dz * dz > (long) radius * radius;
-            });
+            sent.removeIf(k -> !inWindow(window, k));
         }
         RemoteLevelPayload payload = new RemoteLevelPayload(dim, Convert.dimensionTypeId(level), level.isFlat(),
-            cx, cz, radius, level.getSeaLevel());
+            window[0], window[1], window[2], level.getSeaLevel());
         //? if >=1.21 {
         player.connection.send(new ClientboundCustomPayloadPacket(payload));
         //?} else {
         /*sendRaw(player, RemoteLevelPayload.ID, payload::write);
         *///?}
         sendTime(player, dim, level);
+    }
+
+    private static int[] window(Set<Long> keys, int minX, int maxX, int minZ, int maxZ, Long focus, int[] prev) {
+        int cx = (minX + maxX) >> 1;
+        int cz = (minZ + maxZ) >> 1;
+        int half = Math.max(maxX - cx, maxZ - cz) + CENTER_MARGIN;
+        if (half > WINDOW_RADIUS_CAP && focus != null) {
+            if (inWindow(prev, focus)) {
+                return prev;
+            }
+            int fx = LoadPlan.keyX(focus), fz = LoadPlan.keyZ(focus);
+            int reach = WINDOW_RADIUS_CAP - CENTER_MARGIN;
+            minX = minZ = Integer.MAX_VALUE;
+            maxX = maxZ = Integer.MIN_VALUE;
+            for (long k : keys) {
+                int x = LoadPlan.keyX(k), z = LoadPlan.keyZ(k);
+                if (Math.abs(x - fx) <= reach && Math.abs(z - fz) <= reach) {
+                    minX = Math.min(minX, x);
+                    maxX = Math.max(maxX, x);
+                    minZ = Math.min(minZ, z);
+                    maxZ = Math.max(maxZ, z);
+                }
+            }
+            if (minX > maxX) {
+                return new int[]{fx, fz, WINDOW_RADIUS_CAP};
+            }
+            cx = (minX + maxX) >> 1;
+            cz = (minZ + maxZ) >> 1;
+            half = Math.max(maxX - cx, maxZ - cz) + CENTER_MARGIN;
+        }
+        return new int[]{cx, cz, Math.max(2, Math.min(WINDOW_RADIUS_CAP, half))};
+    }
+
+    private static boolean inWindow(int[] window, long key) {
+        return window != null && Math.abs(LoadPlan.keyX(key) - window[0]) <= window[2]
+            && Math.abs(LoadPlan.keyZ(key) - window[1]) <= window[2];
     }
 
     private static void sendPending(MinecraftServer server, ServerPlayer player, Viewer viewer) {
@@ -312,16 +350,16 @@ final class RemoteViewsImpl {
                 continue;
             }
             Set<Long> sent = viewer.sent.computeIfAbsent(dim, d -> new HashSet<>());
+            int[] window = viewer.announced.get(dim);
             List<Long> pending = new ArrayList<>();
             for (long key : e.getValue()) {
-                if (!sent.contains(key)) {
+                if (!sent.contains(key) && inWindow(window, key)) {
                     pending.add(key);
                 }
             }
             if (pending.isEmpty()) {
                 continue;
             }
-            int[] window = viewer.announced.get(dim);
             pending.sort(Comparator.comparingLong(k -> {
                 long dx = LoadPlan.keyX(k) - window[0];
                 long dz = LoadPlan.keyZ(k) - window[1];
@@ -365,7 +403,6 @@ final class RemoteViewsImpl {
         //? if >=1.21 {
         RemotePacketPayload payload = new RemotePacketPayload(dim, packet);
         if (Reforged.DIAGNOSTICS) {
-            // Singleplayer hands payloads over unencoded; devtests push them through the codec like a server would.
             payload = RemotePacketPayload.roundTrip(payload, player.registryAccess());
         }
         player.connection.send(new ClientboundCustomPayloadPacket(payload));

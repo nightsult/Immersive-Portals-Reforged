@@ -10,6 +10,7 @@ public final class LoadPlan {
 
     private final Map<String, Map<Long, Integer>> chunks = new HashMap<>();
     private final Map<String, Set<Long>> focuses = new HashMap<>();
+    private final Map<String, Long> firstFocus = new HashMap<>();
     private int size;
 
     public static long key(int chunkX, int chunkZ) {
@@ -44,6 +45,7 @@ public final class LoadPlan {
         int cx = (int) Math.floor(blockX) >> 4;
         int cz = (int) Math.floor(blockZ) >> 4;
         focuses.computeIfAbsent(dimension, k -> new HashSet<>()).add(key(cx, cz));
+        firstFocus.putIfAbsent(dimension, key(cx, cz));
         int r2 = radiusChunks * radiusChunks;
         for (int ring = 0; ring <= radiusChunks; ring++) {
             for (int dx = -ring; dx <= ring; dx++) {
@@ -75,6 +77,10 @@ public final class LoadPlan {
     public Set<Long> focusesOf(String dimension) {
         Set<Long> centres = focuses.get(dimension);
         return centres == null ? Set.of() : Collections.unmodifiableSet(centres);
+    }
+
+    public Long firstFocus(String dimension) {
+        return firstFocus.get(dimension);
     }
 
     public boolean contains(String dimension, int chunkX, int chunkZ) {

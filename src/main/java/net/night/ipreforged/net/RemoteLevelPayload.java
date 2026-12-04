@@ -17,6 +17,8 @@ public record RemoteLevelPayload(String dimension, String dimensionType, boolean
     //?}
 {
 
+    public static final int MAX_RADIUS = 128;
+
     //? if >=1.21 {
     public static final Type<RemoteLevelPayload> TYPE = new Type<>(Ids.make("remote_level"));
 
@@ -43,6 +45,6 @@ public record RemoteLevelPayload(String dimension, String dimensionType, boolean
 
     public static RemoteLevelPayload read(FriendlyByteBuf buf) {
         return new RemoteLevelPayload(buf.readUtf(256), buf.readUtf(256), buf.readBoolean(),
-            buf.readVarInt(), buf.readVarInt(), Math.max(2, Math.min(64, buf.readVarInt())), buf.readVarInt());
+            buf.readVarInt(), buf.readVarInt(), Math.max(2, Math.min(MAX_RADIUS, buf.readVarInt())), buf.readVarInt());
     }
 }
