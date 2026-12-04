@@ -163,11 +163,12 @@ public final class DevSmokeTest {
                         command(mc, "fill ~-2 ~-3 ~-3 ~3 ~4 ~6 air");
                     }
                     if (TWIN) {
-                        command(mc, "fill ~-1 ~-2 ~2 ~5 ~3 ~2 obsidian");
-                        command(mc, "fill ~ ~-1 ~2 ~1 ~2 ~2 air");
-                        command(mc, "fill ~3 ~-1 ~2 ~4 ~2 ~2 air");
-                        command(mc, "setblock ~ ~-1 ~2 fire");
-                        command(mc, "setblock ~3 ~-1 ~2 fire");
+                        BlockPos base = mc.player.blockPosition();
+                        command(mc, "fill " + at(base, -1, -2, 2) + " " + at(base, 5, 3, 2) + " obsidian");
+                        command(mc, "fill " + at(base, 0, -1, 2) + " " + at(base, 1, 2, 2) + " air");
+                        command(mc, "fill " + at(base, 3, -1, 2) + " " + at(base, 4, 2, 2) + " air");
+                        command(mc, "setblock " + at(base, 0, -1, 2) + " fire");
+                        command(mc, "setblock " + at(base, 3, -1, 2) + " fire");
                     } else if (FRAME) {
                         command(mc, "fill ~-1 ~-2 ~2 ~2 ~3 ~2 obsidian");
                         command(mc, "fill ~ ~-1 ~2 ~1 ~2 ~2 air");
@@ -688,6 +689,10 @@ public final class DevSmokeTest {
 
     private static void command(Minecraft mc, String command) {
         mc.player.connection.sendCommand(command);
+    }
+
+    private static String at(BlockPos origin, int dx, int dy, int dz) {
+        return (origin.getX() + dx) + " " + (origin.getY() + dy) + " " + (origin.getZ() + dz);
     }
 
     public static void frameDrawn(Minecraft mc) {
