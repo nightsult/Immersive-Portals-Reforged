@@ -82,13 +82,27 @@ public final class RemoteLevelManager {
     }
 
     public static final class Kit {
+        private static final int TAKEOVER_FRAMES = 20;
+
+        UUID culledFor;
+        UUID leader;
+        private int overtaken;
+
+        void elect(UUID first, boolean leaderDrawn) {
+            if (first.equals(leader)) {
+                overtaken = 0;
+            } else if (!leaderDrawn || ++overtaken > TAKEOVER_FRAMES) {
+                leader = first;
+                overtaken = 0;
+            }
+        }
+
         //? if >=1.21.2 {
         /*final Lightmap lightmap = new Lightmap();
         final LightmapRenderStateExtractor lightExtractor =
             new LightmapRenderStateExtractor(Minecraft.getInstance().gameRenderer, Minecraft.getInstance());
         final LightmapRenderState lightState = new LightmapRenderState();
         private final List<ViewSlot> slots = new ArrayList<>();
-        UUID culledFor;
         //? if >=26.3 {
         /^LevelExtractor extractor;
         ^///?}

@@ -36,6 +36,9 @@
     "client.RenderPipelinesInvoker",
     "client.SectionBuilderLimitMixin",
     "client.SectionOcclusionGraphAccess",
+    "client.SharedCullingExtractorMixin",
+    "client.SharedCullingGraphMixin",
+    "client.SharedCullingMixin",
     "client.TickCrossingMixin"
   ],
   "injectors": {

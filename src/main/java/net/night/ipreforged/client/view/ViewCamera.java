@@ -7,6 +7,12 @@ import net.minecraft.world.level.BlockGetter;
 
 final class ViewCamera extends Camera {
 
+    static ViewCamera pinnedAt(Camera source) {
+        ViewCamera pinned = new ViewCamera();
+        pinned.setPosition(source.getPosition());
+        return pinned;
+    }
+
     void place(BlockGetter level, Entity entity, double x, double y, double z, float yaw, float pitch, float partialTick) {
         setup(level, entity, true, false, partialTick);
         setRotation(yaw, pitch);
@@ -32,6 +38,12 @@ final class ViewCamera extends Camera {
     private Frustum frustum = new Frustum(new Matrix4f(), new Matrix4f());
     private ClientLevel placedIn;
     private UUID placedFor;
+
+    static ViewCamera pinnedAt(Camera source) {
+        ViewCamera pinned = new ViewCamera();
+        pinned.setPosition(source.position());
+        return pinned;
+    }
 
     void place(UUID portal, ClientLevel level, Entity entity, DeltaTracker delta, double x, double y, double z,
                float yaw, float pitch, Quaternionfc orient, Matrix4f projection) {

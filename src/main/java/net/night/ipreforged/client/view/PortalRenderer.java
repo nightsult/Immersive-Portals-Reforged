@@ -142,6 +142,7 @@ public final class PortalRenderer {
             return;
         }
         ensureTarget(mc);
+        SharedCulling.elect(plan.roots());
         for (ViewPlanner.Node node : plan.roots()) {
             PortalSnapshot portal = node.portal();
             RemoteLevelManager.RemoteWorld world = RemoteLevelManager.get(portal.targetDimension());
@@ -181,6 +182,7 @@ public final class PortalRenderer {
             return false;
         }
         ensureTarget(mc);
+        world.kit().elect(portal.id(), false);
         try {
             renderView(mc, world, portal, camera, projection, partialTick, false);
             fullScreen();
@@ -318,6 +320,10 @@ public final class PortalRenderer {
                 RenderSystem.depthMask(true);
                 ((LightmapAccess) light).ipreforged$setNeedsUpdate(true);
                 light.updateLightTexture(partialTick);
+                RemoteLevelManager.Kit kit = world.kit();
+                boolean refrustum = !portal.id().equals(kit.culledFor);
+                kit.culledFor = portal.id();
+                SharedCulling.enter(!portal.id().equals(kit.leader), refrustum);
                 //? if =1.21.1 {
                 modelView.identity();
                 RenderSystem.applyModelViewMatrix();
@@ -338,6 +344,7 @@ public final class PortalRenderer {
                 *///?}
             }
         } finally {
+            SharedCulling.exit();
             if (lendCamera) {
                 ClientAccess.setMainCamera(mc, mainCamera);
             }
@@ -642,6 +649,7 @@ public final class PortalRenderer {
         RemoteLevelManager.RemoteWorld closeUpWorld = closeUp == null ? null : RemoteLevelManager.get(closeUp.targetDimension());
         if (closeUpWorld != null && PortalOpenAnimation.openness(closeUp, closeUpWorld) >= 1.0F) {
             ensureResources(mc);
+            closeUpWorld.kit().elect(closeUp.id(), false);
             try {
                 drawn.put(closeUpWorld, 1);
                 renderView(mc, closeUpWorld, closeUpWorld.kit().slot(0), closeUp, camera, projection, delta, partialTick, false);
@@ -670,6 +678,7 @@ public final class PortalRenderer {
             return;
         }
         ensureResources(mc);
+        SharedCulling.elect(plan.roots());
         Matrix4f viewRotation = new Matrix4f(mainState.viewRotationMatrix);
         for (ViewPlanner.Node node : plan.roots()) {
             PortalSnapshot portal = node.portal();
@@ -811,6 +820,7 @@ public final class PortalRenderer {
                 if (lendCamera) {
                     ClientAccess.setMainCamera(mc, viewCamera);
                 }
+                SharedCulling.enter(!portal.id().equals(kit.leader), false);
                 try {
                     //? if >=26.3 {
                     /^viewCamera.extractRenderState(cameraState, delta);
@@ -835,6 +845,7 @@ public final class PortalRenderer {
                     renderer.endFrame();
                     //?}
                 } finally {
+                    SharedCulling.exit();
                     if (lendCamera) {
                         ClientAccess.setMainCamera(mc, mainCamera);
                     }

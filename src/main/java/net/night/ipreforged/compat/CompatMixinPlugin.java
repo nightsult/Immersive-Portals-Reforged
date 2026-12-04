@@ -17,7 +17,10 @@ public final class CompatMixinPlugin implements IMixinConfigPlugin {
     private static final String MIXINS = "net.night.ipreforged.mixin.";
 
     private static final Set<String> VANILLA_TERRAIN_ONLY = Set.of(
-        MIXINS + "client.LevelRendererViewMixin"
+        MIXINS + "client.LevelRendererViewMixin",
+        MIXINS + "client.SharedCullingExtractorMixin",
+        MIXINS + "client.SharedCullingGraphMixin",
+        MIXINS + "client.SharedCullingMixin"
     );
 
     private static final List<String> TERRAIN_REPLACERS = List.of(
