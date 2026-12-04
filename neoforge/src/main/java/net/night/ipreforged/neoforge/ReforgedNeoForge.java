@@ -27,11 +27,13 @@ import net.night.ipreforged.net.TravelPayload;
 import net.night.ipreforged.platform.neoforge.PlatformsImpl;
 import net.night.ipreforged.portal.PortalEntity;
 import net.night.ipreforged.rpc.RpcHandler;
+import net.night.ipreforged.server.RemoteViews;
 import net.night.ipreforged.server.ServerHooks;
 //? if >=1.21.2 {
 /*import net.minecraft.server.level.TicketType;
-import net.night.ipreforged.server.RemoteViews;
-*///?}
+*///?} else {
+import net.neoforged.neoforge.network.bundle.PacketAndPayloadAcceptor;
+//?}
 
 @Mod(Reforged.MOD_ID)
 public final class ReforgedNeoForge {
@@ -54,9 +56,13 @@ public final class ReforgedNeoForge {
         /*DeferredRegister<TicketType> tickets = DeferredRegister.create(Registries.TICKET_TYPE, Reforged.MOD_ID);
         DeferredHolder<TicketType, TicketType> viewTicket =
             tickets.register("portal_view", () -> new TicketType(60L, TicketType.FLAG_LOADING));
+        DeferredHolder<TicketType, TicketType> activeTicket = tickets.register("portal_view_active",
+            () -> new TicketType(60L, TicketType.FLAG_LOADING | TicketType.FLAG_SIMULATION));
         tickets.register(modBus);
-        RemoteViews.bindTicketType(viewTicket);
-        *///?}
+        RemoteViews.bindTicketTypes(viewTicket, activeTicket);
+        *///?} else {
+        RemoteViews.bindPairing((entity, player, out) -> entity.sendPairingData(player, new PacketAndPayloadAcceptor<>(out::accept)));
+        //?}
 
         modBus.addListener(RegisterPayloadHandlersEvent.class, e -> {
             PayloadRegistrar registrar = e.registrar("1").executesOn(HandlerThread.MAIN);

@@ -72,6 +72,11 @@ public final class LoadPlan {
         return false;
     }
 
+    public Set<Long> focusesOf(String dimension) {
+        Set<Long> centres = focuses.get(dimension);
+        return centres == null ? Set.of() : Collections.unmodifiableSet(centres);
+    }
+
     public boolean contains(String dimension, int chunkX, int chunkZ) {
         Map<Long, Integer> dim = chunks.get(dimension);
         return dim != null && dim.containsKey(key(chunkX, chunkZ));

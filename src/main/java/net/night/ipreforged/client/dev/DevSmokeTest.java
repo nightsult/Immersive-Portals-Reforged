@@ -4,6 +4,8 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.Difficulty;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
@@ -12,6 +14,7 @@ import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.WorldDataConfiguration;
 import net.minecraft.world.level.levelgen.WorldOptions;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.night.ipreforged.Reforged;
 import net.night.ipreforged.bridge.ClientAccess;
@@ -51,7 +54,8 @@ public final class DevSmokeTest {
     private static final boolean STRIP = SCENARIO.equals("strip");
     private static final boolean NETHERPONG = SCENARIO.equals("netherpong") || MOBPONG || QUICKPONG || STRIP;
     private static final boolean TWIN = SCENARIO.equals("twin");
-    private static final boolean NETHER = SCENARIO.equals("nether") || NETHERPONG || TWIN;
+    private static final boolean MOBS = SCENARIO.equals("mobs");
+    private static final boolean NETHER = SCENARIO.equals("nether") || NETHERPONG || TWIN || MOBS;
     private static final boolean RETURN = SCENARIO.equals("return");
     private static final boolean RESUME = SCENARIO.equals("resume");
     private static final boolean WALK = SCENARIO.equals("walk");
@@ -170,9 +174,10 @@ public final class DevSmokeTest {
                         command(mc, "setblock " + at(base, 0, -1, 2) + " fire");
                         command(mc, "setblock " + at(base, 3, -1, 2) + " fire");
                     } else if (FRAME) {
-                        command(mc, "fill ~-1 ~-2 ~2 ~2 ~3 ~2 obsidian");
-                        command(mc, "fill ~ ~-1 ~2 ~1 ~2 ~2 air");
-                        command(mc, "setblock ~ ~-1 ~2 fire");
+                        BlockPos base = mc.player.blockPosition();
+                        command(mc, "fill " + at(base, -1, -2, 2) + " " + at(base, 2, 3, 2) + " obsidian");
+                        command(mc, "fill " + at(base, 0, -1, 2) + " " + at(base, 1, 2, 2) + " air");
+                        command(mc, "setblock " + at(base, 0, -1, 2) + " fire");
                     } else {
                         command(mc, "ipr make 3 4 minecraft:the_end 0 80 0 true true");
                     }
@@ -186,6 +191,11 @@ public final class DevSmokeTest {
             case 3 -> {
                 if (MOBPONG && ticks == 100) {
                     summonCrowds(mc);
+                }
+                if (MOBS && ticks == 100) {
+                    summonFarSide(mc);
+                } else if (MOBS && (ticks == 200 || ticks == 290)) {
+                    countFarSide(ticks == 290);
                 }
                 if (!(WALK || INSIDE)) {
                     fly(mc);
@@ -272,6 +282,12 @@ public final class DevSmokeTest {
                 if (WALK && ticks == 5) {
                     shot(mc, "ipr-devtest-4-ahead-later.png");
                 }
+                if (MOBS && ticks == 7) {
+                    lookAtNearest(mc, "item");
+                }
+                if (MOBS && ticks == 8) {
+                    shot(mc, "ipr-devtest-4-mobs-after-crossing.png");
+                }
                 if (ticks == 10) {
                     mc.player.setYRot(180.0F);
                     mc.player.setXRot(0.0F);
@@ -279,6 +295,9 @@ public final class DevSmokeTest {
                 if (ticks > 60) {
                     log("after crossing: remote levels=" + RemoteLevelManager.count() + ", views last frame=" + PortalRenderer.viewsLastFrame()
                         + ", portals nearby=" + portalsNearby(mc));
+                    if (MOBS) {
+                        checkAfterCrossing(mc);
+                    }
                     shot(mc, "ipr-devtest-2-way-back.png");
                     if (FRAME) {
                         log("light there: " + portalLight(mc));
@@ -554,6 +573,147 @@ public final class DevSmokeTest {
             return;
         }
         log("FAILED: no portal in front to put the crowds around");
+    }
+
+    private static String mobsDimension;
+    private static Vec3D mobsCentre;
+    private static Vec3 batSeen;
+    private static Vec3 pigLeftBehind;
+
+    private static void summonFarSide(Minecraft mc) {
+        for (PortalEntity portal : mc.level.getEntitiesOfClass(PortalEntity.class, mc.player.getBoundingBox().inflate(16.0))) {
+            PortalSnapshot s = portal.snapshot();
+            if (s == null || !s.isInFront(Convert.vec(mc.player.getEyePosition()))) {
+                continue;
+            }
+            Rect2D b = s.shape().bounds();
+            Vec3D bottom = s.warp().applyPoint(s.frame().toWorld((b.minU() + b.maxU()) / 2.0, b.minV(), 0.0));
+            Vec3D into = s.warp().applyDirection(s.frame().normal()).negate();
+            boolean alongX = Math.abs(into.x()) > 0.5;
+            Vec3D side = alongX ? Vec3D.UNIT_Z : Vec3D.UNIT_X;
+            Vec3D near = bottom.addScaled(into, 1.5);
+            Vec3D far = bottom.addScaled(into, 9.5);
+            int y = (int) Math.floor(bottom.y() + 0.01);
+            int x1 = alongX ? (int) Math.floor(Math.min(near.x(), far.x())) : (int) Math.floor(bottom.x()) - 3;
+            int x2 = alongX ? (int) Math.floor(Math.max(near.x(), far.x())) : (int) Math.floor(bottom.x()) + 3;
+            int z1 = alongX ? (int) Math.floor(bottom.z()) - 3 : (int) Math.floor(Math.min(near.z(), far.z()));
+            int z2 = alongX ? (int) Math.floor(bottom.z()) + 3 : (int) Math.floor(Math.max(near.z(), far.z()));
+            String in = "execute in " + s.targetDimension() + " run ";
+            command(mc, in + "fill " + x1 + " " + y + " " + z1 + " " + x2 + " " + (y + 5) + " " + z2 + " air");
+            command(mc, in + "fill " + x1 + " " + (y - 1) + " " + z1 + " " + x2 + " " + (y - 1) + " " + z2 + " minecraft:netherrack");
+            Vec3D cageA = bottom.addScaled(into, 6.0).addScaled(side, -2.0);
+            Vec3D cageB = bottom.addScaled(into, 9.0).addScaled(side, 2.0);
+            command(mc, in + "fill " + (int) Math.floor(cageA.x()) + " " + (y + 1) + " " + (int) Math.floor(cageA.z()) + " "
+                + (int) Math.floor(cageB.x()) + " " + (y + 4) + " " + (int) Math.floor(cageB.z()) + " minecraft:glass hollow");
+            Vec3D pig = bottom.addScaled(into, 4.0);
+            Vec3D bat = bottom.addScaled(into, 7.5).add(0, 2.5, 0);
+            Vec3D item = bottom.addScaled(into, 3.0).addScaled(side, 1.0).add(0, 0.5, 0);
+            //? if >=1.21 {
+            String diamond = "{Item:{id:\"minecraft:diamond\",count:1},PickupDelay:32767,NoGravity:1b}";
+            //?} else {
+            /*String diamond = "{Item:{id:\"minecraft:diamond\",Count:1b},PickupDelay:32767,NoGravity:1b}";
+            *///?}
+            command(mc, String.format(java.util.Locale.ROOT, "%ssummon minecraft:pig %.2f %.2f %.2f {NoAI:1b,PersistenceRequired:1b}",
+                in, pig.x(), pig.y(), pig.z()));
+            command(mc, String.format(java.util.Locale.ROOT, "%ssummon minecraft:bat %.2f %.2f %.2f {PersistenceRequired:1b}",
+                in, bat.x(), bat.y(), bat.z()));
+            command(mc, String.format(java.util.Locale.ROOT, "%ssummon minecraft:item %.2f %.2f %.2f %s",
+                in, item.x(), item.y(), item.z(), diamond));
+            command(mc, "summon minecraft:pig ~ ~ ~-6 {NoAI:1b,NoGravity:1b,PersistenceRequired:1b}");
+            mobsDimension = s.targetDimension();
+            mobsCentre = pig;
+            pigLeftBehind = mc.player.position().add(0, 0, -6);
+            log("summoned a pig, a bat and an item beyond the portal (around " + pig + ") and a pig behind the player");
+            return;
+        }
+        log("FAILED: no portal in front to put mobs behind");
+    }
+
+    private static void countFarSide(boolean last) {
+        RemoteLevelManager.RemoteWorld far = mobsDimension == null ? null : RemoteLevelManager.get(mobsDimension);
+        if (far == null) {
+            log("FAILED: no client level for the far side of the portal");
+            return;
+        }
+        AABB box = new AABB(mobsCentre.x() - 24, mobsCentre.y() - 24, mobsCentre.z() - 24,
+            mobsCentre.x() + 24, mobsCentre.y() + 24, mobsCentre.z() + 24);
+        List<Entity> pigs = far.level().getEntities((Entity) null, box, e -> is(e, "pig"));
+        List<Entity> bats = far.level().getEntities((Entity) null, box, e -> is(e, "bat"));
+        List<Entity> items = far.level().getEntities((Entity) null, box, e -> is(e, "item"));
+        log("beyond the portal the client holds " + pigs.size() + " pig, " + bats.size() + " bat, " + items.size() + " item");
+        if (pigs.size() != 1 || bats.size() != 1 || items.size() != 1) {
+            log("FAILED: expected one pig, one bat and one item beyond the portal");
+            return;
+        }
+        var server = Minecraft.getInstance().getSingleplayerServer();
+        var serverLevel = server == null ? null : server.getLevel(far.key());
+        for (Entity e : List.of(pigs.get(0), bats.get(0), items.get(0))) {
+            Entity there = serverLevel == null ? null : serverLevel.getEntity(e.getId());
+            log(String.format(java.util.Locale.ROOT, "  %s #%d client %.2f %.2f %.2f, server %s, ticks %d, invisible %s%s",
+                e.getType().toShortString(), e.getId(), e.getX(), e.getY(), e.getZ(),
+                there == null ? "none" : String.format(java.util.Locale.ROOT, "%.2f %.2f %.2f", there.getX(), there.getY(), there.getZ()),
+                e.tickCount, e.isInvisible(), e instanceof ItemEntity item ? ", holds " + item.getItem() : ""));
+        }
+        if (!last) {
+            batSeen = bats.get(0).position();
+            return;
+        }
+        double moved = batSeen == null ? 0.0 : bats.get(0).position().distanceTo(batSeen);
+        log(String.format(java.util.Locale.ROOT, "the bat beyond the portal moved %.2f blocks in 90 ticks", moved));
+        if (moved < 0.25) {
+            log("FAILED: the bat beyond the portal did not move");
+        }
+    }
+
+    private static boolean is(Entity entity, String type) {
+        return entity.getType().toShortString().equals(type);
+    }
+
+    private static void lookAtNearest(Minecraft mc, String type) {
+        Entity target = null;
+        for (Entity e : mc.level.entitiesForRendering()) {
+            if (is(e, type) && (target == null || e.distanceToSqr(mc.player) < target.distanceToSqr(mc.player))) {
+                target = e;
+            }
+        }
+        if (target != null) {
+            Vec3 eye = mc.player.getEyePosition();
+            double dx = target.getX() - eye.x;
+            double dy = target.getY() - eye.y;
+            double dz = target.getZ() - eye.z;
+            mc.player.setYRot((float) Math.toDegrees(Math.atan2(-dx, dz)));
+            mc.player.setXRot((float) Math.toDegrees(-Math.atan2(dy, Math.sqrt(dx * dx + dz * dz))));
+        }
+    }
+
+    private static void checkAfterCrossing(Minecraft mc) {
+        AABB around = mc.player.getBoundingBox().inflate(32.0);
+        int pigs = mc.level.getEntities((Entity) null, around, e -> is(e, "pig")).size();
+        int bats = mc.level.getEntities((Entity) null, around, e -> is(e, "bat")).size();
+        int items = mc.level.getEntities((Entity) null, around, e -> is(e, "item")).size();
+        log("after crossing the client holds " + pigs + " pig, " + bats + " bat, " + items + " item around the player");
+        if (pigs != 1 || bats != 1 || items != 1) {
+            log("FAILED: expected exactly one pig, one bat and one item here after crossing");
+        }
+        var server = mc.getSingleplayerServer();
+        var serverLevel = server == null ? null : server.getLevel(mc.level.dimension());
+        if (serverLevel != null) {
+            int stale = 0;
+            for (Entity e : mc.level.entitiesForRendering()) {
+                if (e != mc.player && serverLevel.getEntity(e.getId()) == null) {
+                    stale++;
+                }
+            }
+            log(stale == 0 ? "no stale entities on the client" : "FAILED: the client holds " + stale + " entities the server does not");
+        }
+        RemoteLevelManager.RemoteWorld back = RemoteLevelManager.get("minecraft:overworld");
+        int behind = back == null || pigLeftBehind == null ? -1 : back.level().getEntities((Entity) null,
+            new AABB(pigLeftBehind.x - 4, pigLeftBehind.y - 4, pigLeftBehind.z - 4, pigLeftBehind.x + 4, pigLeftBehind.y + 4,
+                pigLeftBehind.z + 4), e -> is(e, "pig")).size();
+        log("the side left behind shows " + behind + " pig");
+        if (behind != 1) {
+            log("FAILED: expected the pig left behind in the view back");
+        }
     }
 
     private static PortalSnapshot farPortal;

@@ -10,6 +10,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.TicketType;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.chunk.LevelChunk;
+import net.night.ipreforged.Reforged;
 import net.night.ipreforged.bridge.Convert;
 import net.night.ipreforged.bridge.Ids;
 import net.night.ipreforged.core.plan.LoadPlan;
@@ -43,7 +44,6 @@ import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.protocol.game.ClientboundCustomPayloadPacket;
 import net.minecraft.resources.ResourceLocation;
-import net.night.ipreforged.Reforged;
 
 import java.util.function.Consumer;
 *///?}
@@ -53,19 +53,23 @@ final class RemoteViewsImpl {
     static final boolean SUPPORTED = true;
 
     private static final int PLAN_INTERVAL = 10;
+    private static final int SCAN_INTERVAL = 5;
     private static final int TIME_INTERVAL = 20;
     private static final int RETENTION_TICKS = 100;
     private static final int SENDS_PER_TICK = 16;
     private static final int CENTER_MARGIN = 4;
     private static final int NEAR_RADIUS_CAP = 12;
     private static final int EXIT_AREA_RADIUS = 3;
+    private static final int ACTIVE_RADIUS = 2;
     private static final LoadPlanner.Settings SETTINGS = new LoadPlanner.Settings(1, 6, 3, 1100, 8.0);
 
     //? if >=1.21.2 {
     /*private static Supplier<TicketType> ticket = () -> null;
+    private static Supplier<TicketType> activeTicket = () -> null;
 
-    static void bindTicketType(Supplier<TicketType> type) {
-        ticket = type;
+    static void bindTicketTypes(Supplier<TicketType> view, Supplier<TicketType> active) {
+        ticket = view;
+        activeTicket = active;
     }
     *///?} else {
     private static final TicketType<ChunkPos> TICKET =
@@ -80,8 +84,10 @@ final class RemoteViewsImpl {
         final Map<String, Set<Long>> sent = new HashMap<>();
         final Map<String, Map<Long, CompletableFuture<?>>> lightWaits = new HashMap<>();
         final Map<String, int[]> announced = new HashMap<>();
+        final Map<String, Set<Long>> foci = new HashMap<>();
         final String dimension;
         ServerPlayer player;
+        boolean fresh = true;
 
         Viewer(String dimension) {
             this.dimension = dimension;
@@ -104,8 +110,13 @@ final class RemoteViewsImpl {
                 VIEWERS.put(player.getUUID(), viewer);
             }
             viewer.player = player;
-            if ((now + player.getId()) % PLAN_INTERVAL == 0) {
+            if (viewer.fresh || (now + player.getId()) % PLAN_INTERVAL == 0) {
+                viewer.fresh = false;
                 plan(server, player, viewer, now);
+            }
+            if ((now + player.getId()) % SCAN_INTERVAL == 0) {
+                RemoteEntities.scan(server, player, viewer.dimension, viewer.sent, viewer.foci,
+                    Math.min(viewDistance(server, player), NEAR_RADIUS_CAP) * 16);
             }
             if ((now + player.getId()) % TIME_INTERVAL == 0) {
                 for (String remote : viewer.announced.keySet()) {
@@ -118,6 +129,7 @@ final class RemoteViewsImpl {
             sendPending(server, player, viewer);
         }
         VIEWERS.keySet().retainAll(online);
+        RemoteEntities.tick(server, online, now);
     }
 
     static void handOver(ServerPlayer player, String toDim, String fromDim, Set<Long> clientHolds,
@@ -127,6 +139,7 @@ final class RemoteViewsImpl {
         viewer.sent.put(fromDim, new HashSet<>(clientHolds));
         viewer.announced.put(fromDim, new int[]{centerX, centerZ, radius});
         VIEWERS.put(player.getUUID(), viewer);
+        RemoteEntities.handOver(player, toDim, player.level().getServer().getTickCount());
     }
 
     static List<ServerPlayer> portalViewers(ServerLevel level, ChunkPos pos) {
@@ -170,6 +183,7 @@ final class RemoteViewsImpl {
 
     static void reset() {
         VIEWERS.clear();
+        RemoteEntities.reset();
     }
 
     private static int viewDistance(MinecraftServer server, ServerPlayer player) {
@@ -218,6 +232,10 @@ final class RemoteViewsImpl {
         });
         delta.added().forEach((dim, keys) -> viewer.wanted.computeIfAbsent(dim, d -> new HashSet<>()).addAll(keys));
         viewer.wanted.values().removeIf(Set::isEmpty);
+        for (String dim : remote.dimensions()) {
+            viewer.foci.put(dim, full.focusesOf(dim));
+        }
+        viewer.foci.keySet().removeIf(dim -> !viewer.wanted.containsKey(dim));
 
         for (Map.Entry<String, Set<Long>> e : viewer.wanted.entrySet()) {
             ServerLevel level = server.getLevel(Ids.dimension(e.getKey()));
@@ -225,13 +243,17 @@ final class RemoteViewsImpl {
                 continue;
             }
             announce(player, viewer, level, e.getKey(), e.getValue());
+            if (!full.focusesOf(e.getKey()).isEmpty()) {
+                level.resetEmptyTime();
+            }
             for (long key : e.getValue()) {
                 int x = LoadPlan.keyX(key);
                 int z = LoadPlan.keyZ(key);
                 ChunkPos pos = new ChunkPos(x, z);
-                int radius = full.nearFocus(e.getKey(), x, z, EXIT_AREA_RADIUS) ? 1 : 0;
+                int radius = full.nearFocus(e.getKey(), x, z, ACTIVE_RADIUS) ? 2
+                    : full.nearFocus(e.getKey(), x, z, EXIT_AREA_RADIUS) ? 1 : 0;
                 //? if >=1.21.2 {
-                /*TicketType type = ticket.get();
+                /*TicketType type = radius == 2 && activeTicket.get() != null ? activeTicket.get() : ticket.get();
                 if (type != null) {
                     level.getChunkSource().addTicketWithRadius(type, pos, radius);
                 }
@@ -339,9 +361,14 @@ final class RemoteViewsImpl {
         return true;
     }
 
-    private static void send(ServerPlayer player, String dim, Packet<ClientGamePacketListener> packet) {
+    static void send(ServerPlayer player, String dim, Packet<ClientGamePacketListener> packet) {
         //? if >=1.21 {
-        player.connection.send(new ClientboundCustomPayloadPacket(new RemotePacketPayload(dim, packet)));
+        RemotePacketPayload payload = new RemotePacketPayload(dim, packet);
+        if (Reforged.DIAGNOSTICS) {
+            // Singleplayer hands payloads over unencoded; devtests push them through the codec like a server would.
+            payload = RemotePacketPayload.roundTrip(payload, player.registryAccess());
+        }
+        player.connection.send(new ClientboundCustomPayloadPacket(payload));
         //?} else {
         /*sendRaw(player, RemotePacketPayload.ID, new RemotePacketPayload(dim, packet)::write);
         *///?}

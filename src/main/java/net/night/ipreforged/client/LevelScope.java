@@ -15,6 +15,7 @@ public final class LevelScope implements AutoCloseable {
 
     private static int depth;
     private static boolean warnedForeignChange;
+    private static LevelScope current;
 
     private final Minecraft mc;
     private final ClientLevel level;
@@ -28,14 +29,18 @@ public final class LevelScope implements AutoCloseable {
     private final ClientLevel previousListenerLevel;
     private final ClientPacketListener listener;
     private final int myDepth;
+    private final boolean remote;
+    private final LevelScope outer;
     private boolean closed;
 
     //? if >=26.3 {
-    /*private LevelScope(Minecraft mc, ClientLevel level, LevelRenderer renderer, LevelExtractor extractor) {
+    /*private LevelScope(Minecraft mc, ClientLevel level, LevelRenderer renderer, LevelExtractor extractor, boolean remote) {
     *///?} else {
-    private LevelScope(Minecraft mc, ClientLevel level, LevelRenderer renderer) {
+    private LevelScope(Minecraft mc, ClientLevel level, LevelRenderer renderer, boolean remote) {
     //?}
         this.mc = mc;
+        this.remote = remote;
+        this.outer = current;
         this.level = level;
         this.renderer = renderer;
         this.previousLevel = mc.level;
@@ -55,28 +60,33 @@ public final class LevelScope implements AutoCloseable {
             ((ClientPacketListenerAccessor) listener).ipreforged$setLevel(level);
         }
         this.myDepth = ++depth;
+        current = this;
     }
 
     //? if >=26.3 {
     /*public static LevelScope enter(ClientLevel level, LevelRenderer renderer, LevelExtractor extractor) {
-        return new LevelScope(Minecraft.getInstance(), level, renderer, extractor);
+        return new LevelScope(Minecraft.getInstance(), level, renderer, extractor, true);
     }
     *///?} else {
     public static LevelScope enter(ClientLevel level, LevelRenderer renderer) {
-        return new LevelScope(Minecraft.getInstance(), level, renderer);
+        return new LevelScope(Minecraft.getInstance(), level, renderer, true);
     }
     //?}
 
     public static LevelScope enterMain(Minecraft mc) {
         //? if >=26.3 {
-        /*return new LevelScope(mc, mc.level, mc.levelRenderer, mc.levelExtractor);
+        /*return new LevelScope(mc, mc.level, mc.levelRenderer, mc.levelExtractor, false);
         *///?} else {
-        return new LevelScope(mc, mc.level, mc.levelRenderer);
+        return new LevelScope(mc, mc.level, mc.levelRenderer, false);
         //?}
     }
 
     public static boolean active() {
         return depth > 0;
+    }
+
+    public static boolean remote() {
+        return current != null && current.remote;
     }
 
     @Override
@@ -89,6 +99,7 @@ public final class LevelScope implements AutoCloseable {
             throw new IllegalStateException("LevelScope closed out of order (" + myDepth + " vs " + depth + ")");
         }
         depth--;
+        current = outer;
         boolean foreign = false;
         if (mc.level == level) {
             mc.level = previousLevel;

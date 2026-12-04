@@ -13,7 +13,10 @@
     "TeleportAwaitAccessor",
     "ServerListenerAccessor",
     "ServerPlayerAccess",
-    "ServerGamePacketListenerMixin"
+    "ServerGamePacketListenerMixin",
+    "ChunkMapAccess",
+    "TrackedEntityAccess",
+    "TrackedEntityMixin"
   ],
   "client": [
     "client.AbstractClientPlayerAccessor",
@@ -33,6 +36,8 @@
     "client.UberGpuBufferMixin",
     "client.MinecraftAccessor",
     "client.ClientPacketListenerMixin",
+    "client.RemoteParticlesMixin",
+    "client.RemoteSoundsMixin",
     "client.RenderPipelinesInvoker",
     "client.SectionBuilderLimitMixin",
     "client.SectionOcclusionGraphAccess",

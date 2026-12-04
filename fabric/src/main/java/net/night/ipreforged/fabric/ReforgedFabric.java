@@ -50,7 +50,9 @@ public final class ReforgedFabric implements ModInitializer {
         PayloadTypeRegistry.serverboundPlay().register(RpcPayload.TO_SERVER, RpcPayload.TO_SERVER_CODEC);
         TicketType viewTicket = Registry.register(BuiltInRegistries.TICKET_TYPE, Ids.make("portal_view"),
             new TicketType(60L, TicketType.FLAG_LOADING));
-        RemoteViews.bindTicketType(() -> viewTicket);
+        TicketType activeTicket = Registry.register(BuiltInRegistries.TICKET_TYPE, Ids.make("portal_view_active"),
+            new TicketType(60L, TicketType.FLAG_LOADING | TicketType.FLAG_SIMULATION));
+        RemoteViews.bindTicketTypes(() -> viewTicket, () -> activeTicket);
         *///?} elif =1.21.1 {
         PayloadTypeRegistry.playS2C().register(RemoteLevelPayload.TYPE, RemoteLevelPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(RemotePacketPayload.TYPE, RemotePacketPayload.CODEC);

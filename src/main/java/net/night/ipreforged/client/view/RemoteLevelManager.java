@@ -496,6 +496,7 @@ public final class RemoteLevelManager {
         for (RemoteWorld world : WORLDS.values()) {
             world.kit().tick();
             try (LevelScope scope = world.scope()) {
+                world.level().tickEntities();
                 //? if >=1.21.2 {
                 /*world.level().update();
                 *///?} else {
@@ -593,7 +594,28 @@ public final class RemoteLevelManager {
     }
 
     private static RenderBuffers newBuffers() {
-        //? if >=1.21 {
+        //? if >=26.3 {
+        /*return new RenderBuffers(SECTION_BUILDERS);
+        *///?} elif >=1.21.2 {
+        /*// The shared feature dispatcher draws into the main sources; the level pass flushes whatever these return.
+        RenderBuffers shared = Minecraft.getInstance().renderBuffers();
+        return new RenderBuffers(SECTION_BUILDERS) {
+            @Override
+            public net.minecraft.client.renderer.MultiBufferSource.BufferSource bufferSource() {
+                return shared.bufferSource();
+            }
+
+            @Override
+            public net.minecraft.client.renderer.MultiBufferSource.BufferSource crumblingBufferSource() {
+                return shared.crumblingBufferSource();
+            }
+
+            @Override
+            public net.minecraft.client.renderer.OutlineBufferSource outlineBufferSource() {
+                return shared.outlineBufferSource();
+            }
+        };
+        *///?} elif >=1.21 {
         return new RenderBuffers(SECTION_BUILDERS);
         //?} else {
         /*return new RenderBuffers();
