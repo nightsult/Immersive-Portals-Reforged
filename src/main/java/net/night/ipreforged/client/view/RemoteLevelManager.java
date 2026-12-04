@@ -313,6 +313,10 @@ public final class RemoteLevelManager {
         String fromDimension = Convert.dimensionId(from.dimension());
         ClientLevel to = target.level();
         LevelRenderer fromRenderer = mc.levelRenderer;
+        //? if >=1.21.2 {
+        /*TerrainGrids.release(target.renderer());
+        TerrainGrids.release(fromRenderer);
+        *///?}
         //? if >=26.3 {
         /*RenderBuffers fromBuffers = mainBuffers != null ? mainBuffers : mc.gameRenderer.renderBuffers();
         *///?} else {

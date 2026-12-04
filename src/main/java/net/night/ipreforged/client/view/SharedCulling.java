@@ -15,10 +15,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
-/**
- * Views into one dimension share its remote level renderer. One of them leads: only it moves the renderer's section grid,
- * occlusion graph and sort point, the others cull that graph with their own frustum.
- */
 public final class SharedCulling {
 
     private static boolean following;
@@ -45,7 +41,6 @@ public final class SharedCulling {
         refrustum = false;
     }
 
-    // the graph's full update reads the camera on a worker thread, after the next view may have moved it
     //? if >=26.3 {
     /*public static CameraRenderState pin(CameraRenderState camera) {
         if (!RenderViews.isRenderingPortalView()) {

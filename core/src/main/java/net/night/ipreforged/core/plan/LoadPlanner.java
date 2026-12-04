@@ -8,7 +8,10 @@ import net.night.ipreforged.core.portal.PortalFlags;
 import net.night.ipreforged.core.portal.PortalSnapshot;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
 public final class LoadPlanner {
@@ -45,7 +48,9 @@ public final class LoadPlanner {
                 continue;
             }
             Box3D area = Box3D.around(step.position, step.reachBlocks, step.reachBlocks, step.reachBlocks);
-            for (PortalSnapshot p : source.portalsIn(step.dimension, area)) {
+            List<PortalSnapshot> portals = new ArrayList<>(source.portalsIn(step.dimension, area));
+            portals.sort(Comparator.comparingDouble(p -> p.distanceTo(step.position)));
+            for (PortalSnapshot p : portals) {
                 if (!(p.hasFlag(PortalFlags.VISIBLE) || p.hasFlag(PortalFlags.TELEPORTABLE))) {
                     continue;
                 }

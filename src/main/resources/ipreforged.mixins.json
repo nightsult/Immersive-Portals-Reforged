@@ -36,10 +36,17 @@
     "client.RenderPipelinesInvoker",
     "client.SectionBuilderLimitMixin",
     "client.SectionOcclusionGraphAccess",
+    "client.SectionQueueDrainMixin",
+    "client.SectionRenderDispatcherAccess",
     "client.SharedCullingExtractorMixin",
     "client.SharedCullingGraphMixin",
     "client.SharedCullingMixin",
-    "client.TickCrossingMixin"
+    "client.TerrainGridExtractorMixin",
+    "client.TerrainGridRendererMixin",
+    "client.TerrainTaskCameraMixin",
+    "client.TerrainTaskMixin",
+    "client.TickCrossingMixin",
+    "client.ViewAreaAccess"
   ],
   "injectors": {
     "defaultRequire": 1

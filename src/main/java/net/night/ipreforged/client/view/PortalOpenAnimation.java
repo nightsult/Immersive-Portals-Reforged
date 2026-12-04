@@ -80,9 +80,9 @@ public final class PortalOpenAnimation {
         }
         LevelRenderer renderer = world.renderer();
         //? if >=26.3 {
-        /*return renderer.isSectionCompiledAndVisible(pos, 0L);
+        /*return TerrainGrids.anyGrid(world, () -> renderer.isSectionCompiledAndVisible(pos, 0L));
         *///?} elif >=1.21.2 {
-        /*return renderer.isSectionCompiledAndVisible(pos);
+        /*return TerrainGrids.anyGrid(world, () -> renderer.isSectionCompiledAndVisible(pos));
         *///?} elif =1.21.1 {
         return renderer.isSectionCompiled(pos);
         //?} else {
