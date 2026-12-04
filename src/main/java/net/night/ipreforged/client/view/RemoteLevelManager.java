@@ -56,6 +56,9 @@ import net.minecraft.client.renderer.state.LightmapRenderState;
 import net.minecraft.client.renderer.state.level.LevelRenderState;
 import net.night.ipreforged.mixin.client.GameRendererFogAccess;
 import net.night.ipreforged.mixin.client.LevelRendererStateAccessor;
+
+import java.util.ArrayList;
+import java.util.List;
 *///?} else {
 import net.night.ipreforged.mixin.client.AbstractClientPlayerAccessor;
 //?}
@@ -80,15 +83,22 @@ public final class RemoteLevelManager {
 
     public static final class Kit {
         //? if >=1.21.2 {
-        /*final ViewCamera camera = new ViewCamera();
-        final FogRenderer fog = new FogRenderer();
-        final Lightmap lightmap = new Lightmap();
+        /*final Lightmap lightmap = new Lightmap();
         final LightmapRenderStateExtractor lightExtractor =
             new LightmapRenderStateExtractor(Minecraft.getInstance().gameRenderer, Minecraft.getInstance());
         final LightmapRenderState lightState = new LightmapRenderState();
+        private final List<ViewSlot> slots = new ArrayList<>();
+        UUID culledFor;
         //? if >=26.3 {
         /^LevelExtractor extractor;
         ^///?}
+
+        ViewSlot slot(int index) {
+            while (slots.size() <= index) {
+                slots.add(new ViewSlot());
+            }
+            return slots.get(index);
+        }
 
         void tick() {
             lightExtractor.tick();
@@ -98,6 +108,13 @@ public final class RemoteLevelManager {
         }
         //?}
     }
+
+    //? if >=1.21.2 {
+    /*static final class ViewSlot {
+        final ViewCamera camera = new ViewCamera();
+        final FogRenderer fog = new FogRenderer();
+    }
+    *///?}
 
     private record ParkedRenderer(LevelRenderer renderer, RenderBuffers buffers, Kit kit) {
     }

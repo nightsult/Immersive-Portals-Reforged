@@ -23,18 +23,22 @@ import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Quaternionfc;
 
+import java.util.UUID;
+
 final class ViewCamera extends Camera {
 
     private final Quaternionf orientation = new Quaternionf();
     private final Matrix4f viewRotation = new Matrix4f();
     private Frustum frustum = new Frustum(new Matrix4f(), new Matrix4f());
     private ClientLevel placedIn;
+    private UUID placedFor;
 
-    void place(ClientLevel level, Entity entity, DeltaTracker delta, double x, double y, double z,
+    void place(UUID portal, ClientLevel level, Entity entity, DeltaTracker delta, double x, double y, double z,
                float yaw, float pitch, Quaternionfc orient, Matrix4f projection) {
-        if (level != placedIn) {
+        if (level != placedIn || !portal.equals(placedFor)) {
             attributeProbe().reset();
             placedIn = level;
+            placedFor = portal;
         }
         setLevel(level);
         setEntity(entity);

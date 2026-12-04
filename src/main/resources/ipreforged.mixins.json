@@ -35,6 +35,7 @@
     "client.ClientPacketListenerMixin",
     "client.RenderPipelinesInvoker",
     "client.SectionBuilderLimitMixin",
+    "client.SectionOcclusionGraphAccess",
     "client.TickCrossingMixin"
   ],
   "injectors": {

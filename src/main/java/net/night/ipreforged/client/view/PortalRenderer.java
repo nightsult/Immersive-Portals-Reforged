@@ -505,6 +505,7 @@ import net.night.ipreforged.mixin.client.GameRendererFogAccess;
 import net.night.ipreforged.mixin.client.LevelRendererStateAccessor;
 import net.night.ipreforged.mixin.client.LightmapAccess;
 import net.night.ipreforged.mixin.client.MinecraftAccessor;
+import net.night.ipreforged.mixin.client.SectionOcclusionGraphAccess;
 import net.night.ipreforged.portal.PortalEntity;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fStack;
@@ -513,12 +514,12 @@ import org.joml.Vector3f;
 import org.joml.Vector4f;
 
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.OptionalInt;
-import java.util.Set;
 import java.util.UUID;
 
 public final class PortalRenderer {
@@ -633,7 +634,7 @@ public final class PortalRenderer {
         String dimension = Convert.dimensionId(mc.level.dimension());
         Vec3D eye = Convert.vec(camera.position());
         Matrix4f projection = new Matrix4f(LEVEL_PROJECTION);
-        Set<RemoteLevelManager.RemoteWorld> drawn = new LinkedHashSet<>();
+        Map<RemoteLevelManager.RemoteWorld, Integer> drawn = new LinkedHashMap<>();
         viewsLastFrame = 0;
 
         PortalSnapshot closeUp = NearPortalView.find(mc.level, mc.player, dimension, eye, projection,
@@ -642,8 +643,8 @@ public final class PortalRenderer {
         if (closeUpWorld != null && PortalOpenAnimation.openness(closeUp, closeUpWorld) >= 1.0F) {
             ensureResources(mc);
             try {
-                renderView(mc, closeUpWorld, closeUp, camera, projection, delta, partialTick, false);
-                drawn.add(closeUpWorld);
+                drawn.put(closeUpWorld, 1);
+                renderView(mc, closeUpWorld, closeUpWorld.kit().slot(0), closeUp, camera, projection, delta, partialTick, false);
                 fullScreen(mc);
                 viewsLastFrame = 1;
                 closeUps++;
@@ -674,12 +675,13 @@ public final class PortalRenderer {
             PortalSnapshot portal = node.portal();
             RemoteLevelManager.RemoteWorld world = RemoteLevelManager.get(portal.targetDimension());
             float open = PortalOpenAnimation.openness(portal, world);
-            if (world == null || drawn.contains(world)) {
+            if (world == null) {
                 continue;
             }
+            int slot = drawn.merge(world, 1, Integer::sum) - 1;
             try {
-                renderView(mc, world, portal, camera, projection, delta, partialTick, NearPortalView.clipsAtExit(portal, eye));
-                drawn.add(world);
+                renderView(mc, world, world.kit().slot(slot), portal, camera, projection, delta, partialTick,
+                    NearPortalView.clipsAtExit(portal, eye));
                 if (open > 0.0F) {
                     composite(mc, portal, camera, viewRotation, open);
                     viewsLastFrame++;
@@ -729,8 +731,9 @@ public final class PortalRenderer {
         }
     }
 
-    private static void renderView(Minecraft mc, RemoteLevelManager.RemoteWorld world, PortalSnapshot portal, Camera camera,
-                                   Matrix4f projection, DeltaTracker delta, float partialTick, boolean clipAtExit) {
+    private static void renderView(Minecraft mc, RemoteLevelManager.RemoteWorld world, RemoteLevelManager.ViewSlot slot,
+                                   PortalSnapshot portal, Camera camera, Matrix4f projection, DeltaTracker delta,
+                                   float partialTick, boolean clipAtExit) {
         Warp warp = portal.warp();
         Vec3D eye = warp.applyPoint(Convert.vec(camera.position()));
 
@@ -747,10 +750,10 @@ public final class PortalRenderer {
             : new Matrix4f(projection);
 
         double[] look = LookAngles.throughWarp(warp, camera.yRot(), camera.xRot());
-        ViewCamera viewCamera = world.kit().camera;
-        FogRenderer fog = world.kit().fog;
-        viewCamera.place(world.level(), camera.entity(), delta, eye.x(), eye.y(), eye.z(), (float) look[0], (float) look[1],
-            orientation, projection);
+        ViewCamera viewCamera = slot.camera;
+        FogRenderer fog = slot.fog;
+        viewCamera.place(portal.id(), world.level(), camera.entity(), delta, eye.x(), eye.y(), eye.z(), (float) look[0],
+            (float) look[1], orientation, projection);
 
         RenderTarget mainTarget = ClientAccess.mainTarget(mc);
         GpuBufferSlice savedProjection = RenderSystem.getProjectionMatrixBuffer();
@@ -787,6 +790,14 @@ public final class PortalRenderer {
                 RenderSystem.setProjectionMatrix(viewProjectionBuffer.getBuffer(viewProjection), ProjectionType.PERSPECTIVE);
 
                 LevelRenderer renderer = world.renderer();
+                if (!portal.id().equals(kit.culledFor)) {
+                    kit.culledFor = portal.id();
+                    //? if >=26.3 {
+                    /^((SectionOcclusionGraphAccess) renderer.sectionOcclusionGraph()).ipreforged$needsFrustumUpdate().set(true);
+                    ^///?} else {
+                    ((SectionOcclusionGraphAccess) renderer.getSectionOcclusionGraph()).ipreforged$needsFrustumUpdate().set(true);
+                    //?}
+                }
                 LevelRenderState state = ((LevelRendererStateAccessor) renderer).ipreforged$levelRenderState();
                 CameraRenderState cameraState = state.cameraRenderState;
                 FogData viewFog = fog.setupFog(viewCamera, mc.options.getEffectiveRenderDistance(), delta, 0.0F, world.level());
@@ -940,10 +951,12 @@ public final class PortalRenderer {
     }
     //?}
 
-    private static void endFrame(Minecraft mc, Camera camera, Set<RemoteLevelManager.RemoteWorld> drawn) {
-        for (RemoteLevelManager.RemoteWorld world : drawn) {
-            world.kit().fog.endFrame();
-        }
+    private static void endFrame(Minecraft mc, Camera camera, Map<RemoteLevelManager.RemoteWorld, Integer> drawn) {
+        drawn.forEach((world, views) -> {
+            for (int i = 0; i < views; i++) {
+                world.kit().slot(i).fog.endFrame();
+            }
+        });
         if (viewResources != null && !drawn.isEmpty()) {
             viewResources.endFrame();
         }
