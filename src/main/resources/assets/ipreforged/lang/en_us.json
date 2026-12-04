@@ -1,4 +1,5 @@
 {
   "ipreforged.mod.name": "Immersive Portals Reforged",
-  "block.ipreforged.portal_light": "Portal Light"
+  "block.ipreforged.portal_light": "Portal Light",
+  "entity.ipreforged.portal": "Portal"
 }
