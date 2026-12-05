@@ -29,11 +29,10 @@ Requires [NightLib](https://github.com/nightsult/NightLib) 1.4.0 or newer. On Fa
 repositories {
     maven("https://nightsult.github.io/Immersive-Portals-Reforged/maven")
     maven("https://nightsult.github.io/NightLib/maven")
-    maven("https://maven.architectury.dev")
 }
 
 dependencies {
-    modImplementation("net.night:ipreforged-fabric-1.21.1:0.1.0-alpha.1")
+    modImplementation("net.night:ipreforged-fabric-1.21.1:0.2.0-alpha.3")
 }
 ```
 
