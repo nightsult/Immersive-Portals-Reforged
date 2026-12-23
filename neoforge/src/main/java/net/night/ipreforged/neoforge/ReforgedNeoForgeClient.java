@@ -46,7 +46,7 @@ final class ReforgedNeoForgeClient {
         });
         NeoForge.EVENT_BUS.addListener(RenderLevelStageEvent.class, e -> {
             if (e.getStage() == RenderLevelStageEvent.Stage.AFTER_LEVEL) {
-                PortalRenderer.render(e.getCamera(), e.getProjectionMatrix(), e.getPartialTick(), e.getFrustum());
+                PortalRenderer.render(e.getModelViewMatrix(), e.getProjectionMatrix(), e.getPartialTick(), e.getFrustum());
             }
         });
         //?}

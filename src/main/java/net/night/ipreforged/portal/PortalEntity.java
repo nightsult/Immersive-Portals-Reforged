@@ -150,6 +150,9 @@ public class PortalEntity extends Entity {
                 return;
             }
             TeleportHandler.markActive(this);
+            if (PortalFlags.has(spec.flags(), PortalFlags.STEP_IN) && level() instanceof ServerLevel server) {
+                TeleportHandler.stepIn(server, snapshot(), spec.owner());
+            }
             if (this.tickCount % 20 == 0 && keepsFrame() && level() instanceof ServerLevel server) {
                 if (NetherPortalHandler.frameIntact(server, snapshot())) {
                     NetherPortalHandler.fillLight(server, snapshot());

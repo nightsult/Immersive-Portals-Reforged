@@ -148,6 +148,11 @@ public final class RemoteLevelManager {
         return WORLDS.get(dimension);
     }
 
+    /** The client's level for a dimension: the player's own or one seen through a portal, or null. */
+    public static ClientLevel level(String dimension) {
+        return levelOf(Minecraft.getInstance(), dimension);
+    }
+
     public static int count() {
         return WORLDS.size();
     }

@@ -58,10 +58,10 @@ public final class ReforgedFabricClient implements ClientModInitializer {
         CoreShaderRegistrationCallback.EVENT.register(registry ->
             registry.register(Ids.make("portal_view"), DefaultVertexFormat.POSITION, PortalRenderer::setShader));
         //? if =1.21.1 {
-        WorldRenderEvents.END.register(ctx -> PortalRenderer.render(ctx.camera(), ctx.projectionMatrix(),
+        WorldRenderEvents.END.register(ctx -> PortalRenderer.render(ctx.positionMatrix(), ctx.projectionMatrix(),
             ctx.tickCounter(), ctx.frustum()));
         //?} else {
-        /*WorldRenderEvents.END.register(ctx -> PortalRenderer.render(ctx.camera(),
+        /*WorldRenderEvents.END.register(ctx -> PortalRenderer.render(ctx.matrixStack().last().pose(),
             ctx.projectionMatrix(), ctx.tickDelta(), ctx.frustum()));
         *///?}
         //?}

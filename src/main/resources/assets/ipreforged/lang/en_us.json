@@ -1,5 +1,14 @@
 {
   "ipreforged.mod.name": "Immersive Portals Reforged",
   "block.ipreforged.portal_light": "Portal Light",
-  "entity.ipreforged.portal": "Portal"
+  "entity.ipreforged.portal": "Portal",
+  "block.ipreforged.portal_helper": "Portal Helper",
+  "message.ipreforged.helper.chosen": "Destination: %s (%s of %s). Light the frame with flint and steel",
+  "message.ipreforged.helper.choose_first": "Choose a destination first: click the Portal Helper with an empty hand",
+  "message.ipreforged.helper.no_frame": "No closed Portal Helper frame here",
+  "message.ipreforged.helper.already_open": "This frame already holds a portal",
+  "message.ipreforged.helper.opened": "Portal to %s opened",
+  "message.ipreforged.helper.failed": "The portal could not be opened; the log says why",
+  "message.ipreforged.helper.nowhere": "There is no other dimension to go to",
+  "message.ipreforged.helper.disabled": "The Portal Helper is turned off on this server"
 }

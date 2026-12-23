@@ -3,12 +3,15 @@ package net.night.ipreforged.neoforge;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.item.CreativeModeTabs;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.Block;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
@@ -49,7 +52,17 @@ public final class ReforgedNeoForge {
         ReforgedContent.bindPortalType(portal);
         DeferredRegister<Block> blocks = DeferredRegister.create(Registries.BLOCK, Reforged.MOD_ID);
         DeferredHolder<Block, Block> portalLight = blocks.register(ReforgedContent.PORTAL_LIGHT, ReforgedContent::createPortalLight);
+        DeferredHolder<Block, Block> portalHelper = blocks.register(ReforgedContent.PORTAL_HELPER, ReforgedContent::createPortalHelper);
         blocks.register(modBus);
+        DeferredRegister<Item> items = DeferredRegister.create(Registries.ITEM, Reforged.MOD_ID);
+        DeferredHolder<Item, Item> helperItem = items.register(ReforgedContent.PORTAL_HELPER, ReforgedContent::createPortalHelperItem);
+        items.register(modBus);
+        ReforgedContent.bindPortalHelper(portalHelper, helperItem);
+        modBus.addListener(BuildCreativeModeTabContentsEvent.class, e -> {
+            if (e.getTabKey() == CreativeModeTabs.FUNCTIONAL_BLOCKS) {
+                e.accept(ReforgedContent.portalHelperItem());
+            }
+        });
         ReforgedContent.bindPortalLight(portalLight);
 
         //? if >=1.21.2 {

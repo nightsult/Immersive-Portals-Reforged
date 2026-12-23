@@ -18,6 +18,8 @@ public final class PortalFlags {
     public static final int OCCLUSION_CULLABLE = 1 << 10;
     public static final int PLAYER_SPECIFIC = 1 << 11;
     public static final int FRAME_BOUND = 1 << 12;
+    public static final int ANY_FRAME = 1 << 13;
+    public static final int STEP_IN = 1 << 14;
 
     public static final int DEFAULTS = VISIBLE | TELEPORTABLE | INTERACTABLE | CROSS_COLLISION
         | MERGEABLE | SCALES_ENTITIES | OCCLUSION_CULLABLE;

@@ -35,6 +35,7 @@ public final class ClientHooks {
         RendererCompat.tickClient(mc);
         FarsightCompat.tick();
         ClientLevel level = mc.level;
+        FacadeStore.tick(level);
         if (level == null) {
             try (ProfiledSection ignored = Reforged.PROFILER.start("client_levels")) {
                 ClientRemoteViews.tick(mc);

@@ -67,6 +67,13 @@ tasks.processResources {
     )
     inputs.properties(expansions)
     filesMatching("*.mixins.json") { expand(expansions) }
+    // Since 1.21.2 a recipe names an ingredient by its id alone.
+    val plainIngredients = stonecutter.eval(mcVersion, ">=1.21.2")
+    val ingredients = listOf("obsidian", "ender_pearl").associateWith {
+        if (plainIngredients) "\"minecraft:$it\"" else "{\"item\": \"minecraft:$it\"}"
+    }
+    inputs.properties(ingredients)
+    filesMatching("data/ipreforged/recipe/*.json") { expand(ingredients) }
 }
 
 publishing {

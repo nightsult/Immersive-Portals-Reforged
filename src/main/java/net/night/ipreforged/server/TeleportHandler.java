@@ -1,9 +1,11 @@
 package net.night.ipreforged.server;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.night.ipreforged.Reforged;
 import net.night.ipreforged.api.event.TeleportEvents;
@@ -17,15 +19,18 @@ import net.night.ipreforged.core.portal.PortalSpec;
 import net.night.ipreforged.core.portal.Traversal;
 import net.night.ipreforged.mixin.TeleportAwaitAccessor;
 import net.night.ipreforged.net.CrossingPayload;
+import net.night.ipreforged.net.TravelPayload;
 import net.night.ipreforged.portal.PortalEntity;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 public final class TeleportHandler {
@@ -203,8 +208,89 @@ public final class TeleportHandler {
         return moved;
     }
 
+    private static final int STEP_COOLDOWN_TICKS = 20;
+    private static final Map<UUID, Integer> STEPPED = new HashMap<>();
+
+    /** Flat portals: the eye never goes through a pool one block deep, so standing in it is what takes you across. */
+    public static void stepIn(ServerLevel level, PortalSnapshot snap, UUID owner) {
+        MinecraftServer server = level.getServer();
+        int now = server.getTickCount();
+        double surface = snap.frame().origin().y() + 0.5;
+        List<Entity> inside = level.getEntities((Entity) null, Convert.box(snap.bounds()).inflate(0.0, 1.5, 0.0),
+            e -> !(e instanceof PortalEntity) && e.isAlive() && !e.isPassenger() && !e.isVehicle() && !Versioned.isSpectator(e));
+        for (Entity entity : inside) {
+            if (entity.getY() > surface - 0.1 || Math.max(entity.getY(), entity.yOld) < surface - 1.2
+                || !snap.projectsInside(new Vec3D(entity.getX(), surface - 0.5, entity.getZ()))
+                || (owner != null && !owner.equals(entity.getUUID()))) {
+                continue;
+            }
+            Integer last = STEPPED.get(entity.getUUID());
+            if (last != null && now - last < STEP_COOLDOWN_TICKS && now >= last) {
+                continue;
+            }
+            ServerLevel destination = server.getLevel(Ids.dimension(snap.targetDimension()));
+            if (destination == null) {
+                return;
+            }
+            Vec3 feet = besideExit(destination, snap, entity);
+            TeleportEvents.Pending pending = new TeleportEvents.Pending(entity, snap, destination.dimension(), feet);
+            TeleportEvents.BEFORE.invoker().onBeforeTeleport(pending);
+            STEPPED.values().removeIf(t -> now - t >= STEP_COOLDOWN_TICKS);
+            STEPPED.put(entity.getUUID(), now);
+            if (pending.isCancelled()) {
+                continue;
+            }
+            var from = level.dimension();
+            Entity moved = entity instanceof ServerPlayer player && destination != level && SeamlessTravel.available(player)
+                ? SeamlessTravel.move(player, destination, TravelPayload.NO_PORTAL, feet, entity.getYRot(), entity.getXRot(),
+                    Vec3.ZERO, false)
+                : Versioned.teleport(entity, destination, feet, Vec3.ZERO, entity.getYRot(), entity.getXRot());
+            if (moved != null) {
+                STEPPED.put(moved.getUUID(), now);
+                LAST_TELEPORT.put(moved.getUUID(), now);
+                TeleportEvents.AFTER.invoker().onAfterTeleport(moved, snap, from, destination.dimension());
+            }
+        }
+    }
+
+    /** Dry ground next to the other pool, so that nobody arrives in it and goes straight back. */
+    private static Vec3 besideExit(ServerLevel level, PortalSnapshot snap, Entity entity) {
+        Set<BlockPos> pool = new HashSet<>();
+        for (BlockPos cell : NetherPortalHandler.openingCells(snap)) {
+            Vec3D exit = snap.warp().applyPoint(new Vec3D(cell.getX() + 0.5, cell.getY() + 0.5, cell.getZ() + 0.5));
+            pool.add(BlockPos.containing(exit.x(), exit.y(), exit.z()));
+        }
+        Vec3D wanted = snap.warp().applyPoint(Convert.vec(entity.position()));
+        BlockPos best = null;
+        double bestDistance = Double.MAX_VALUE;
+        for (BlockPos cell : pool) {
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    BlockPos rim = cell.offset(dx, 0, dz);
+                    double x = rim.getX() + 0.5 - wanted.x();
+                    double z = rim.getZ() + 0.5 - wanted.z();
+                    if (pool.contains(rim) || x * x + z * z >= bestDistance) {
+                        continue;
+                    }
+                    AABB body = new AABB(rim.getX() + 0.2, rim.getY() + 1.0, rim.getZ() + 0.2,
+                        rim.getX() + 0.8, rim.getY() + 2.8, rim.getZ() + 0.8);
+                    if (!level.getBlockState(rim).getCollisionShape(level, rim).isEmpty() && level.noCollision(body)) {
+                        best = rim;
+                        bestDistance = x * x + z * z;
+                    }
+                }
+            }
+        }
+        if (best == null) {
+            Vec3D exit = snap.exitOrigin();
+            return new Vec3(exit.x(), exit.y() + 0.6, exit.z());
+        }
+        return new Vec3(best.getX() + 0.5, best.getY() + 1.0, best.getZ() + 0.5);
+    }
+
     public static void reset() {
         ACTIVE.clear();
+        STEPPED.clear();
         LAST_TELEPORT.clear();
         previousEyes = new HashMap<>();
     }

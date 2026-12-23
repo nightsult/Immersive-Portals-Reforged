@@ -1,0 +1,13 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": ["OOO", "OPO", "OOO"],
+  "key": {
+    "O": ${obsidian},
+    "P": ${ender_pearl}
+  },
+  "result": {
+    "id": "ipreforged:portal_helper",
+    "count": 8
+  }
+}

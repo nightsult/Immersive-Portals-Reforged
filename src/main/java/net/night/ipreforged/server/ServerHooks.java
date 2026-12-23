@@ -15,6 +15,7 @@ public final class ServerHooks {
     }
 
     public static void onServerTickEnd(MinecraftServer server) {
+        ModPortals.tick(server);
         try (ProfiledSection ignored = Reforged.PROFILER.start("teleports")) {
             TeleportHandler.tick(server);
         }
@@ -33,6 +34,8 @@ public final class ServerHooks {
 
     public static void onServerStopped(MinecraftServer server) {
         TeleportHandler.reset();
+        ModPortals.reset();
+        PortalHelper.reset();
         RemoteViews.reset();
     }
 }

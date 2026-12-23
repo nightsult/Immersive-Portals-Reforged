@@ -53,7 +53,7 @@ final class ReforgedForgeClient {
         });
         MinecraftForge.EVENT_BUS.addListener(EventPriority.NORMAL, false, RenderLevelStageEvent.class, e -> {
             if (e.getStage() == RenderLevelStageEvent.Stage.AFTER_LEVEL) {
-                PortalRenderer.render(e.getCamera(), e.getProjectionMatrix(), e.getPartialTick(), e.getFrustum());
+                PortalRenderer.render(e.getPoseStack().last().pose(), e.getProjectionMatrix(), e.getPartialTick(), e.getFrustum());
             }
         });
     }

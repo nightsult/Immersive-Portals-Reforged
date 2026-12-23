@@ -100,6 +100,12 @@ public final class SeamlessTravel {
 
     public static ServerPlayer move(ServerPlayer player, ServerLevel to, PortalSnapshot portal, Vec3 feet,
                                     float yaw, float pitch, Vec3 velocity, boolean clientSwitched) {
+        return move(player, to, portal.id(), feet, yaw, pitch, velocity, clientSwitched);
+    }
+
+    /** With {@link TravelPayload#NO_PORTAL} the client takes the position as sent instead of carrying its own through. */
+    static ServerPlayer move(ServerPlayer player, ServerLevel to, UUID portal, Vec3 feet,
+                             float yaw, float pitch, Vec3 velocity, boolean clientSwitched) {
         long started = System.nanoTime();
         MinecraftServer server = to.getServer();
         //? if >=1.21.2 {
@@ -126,7 +132,7 @@ public final class SeamlessTravel {
 
         TeleportAwaitAccessor gate = (TeleportAwaitAccessor) player.connection;
         int teleportId = clientSwitched ? TravelPayload.NOTHING_TO_CONFIRM : nextTeleportId(gate);
-        send(player, new TravelPayload(portal.id(), Convert.dimensionId(to.dimension()), Convert.dimensionTypeId(to),
+        send(player, new TravelPayload(portal, Convert.dimensionId(to.dimension()), Convert.dimensionTypeId(to),
             to.isFlat(), to.getSeaLevel(), feet.x, feet.y, feet.z, yaw, pitch, velocity.x, velocity.y, velocity.z, teleportId));
 
         //? if >=1.21.2 {
@@ -145,6 +151,8 @@ public final class SeamlessTravel {
             gate.ipreforged$setAwaitingTeleportTime(gate.ipreforged$tickCount());
         }
         RemoteViewsImpl.handOver(player, toDim, fromDim, leftBehind, leftX, leftZ, server.getPlayerList().getViewDistance());
+        FacadeSync.sync(player, to, toDim, streamed, new HashMap<>());
+        FacadeSync.sync(player, from, fromDim, leftBehind, new HashMap<>());
         if (Reforged.DIAGNOSTICS) {
             ARRIVALS.put(player.getUUID(), new Arrival(feet, server.getTickCount()));
         }

@@ -86,6 +86,7 @@ final class RemoteViewsImpl {
         final Map<String, Map<Long, CompletableFuture<?>>> lightWaits = new HashMap<>();
         final Map<String, int[]> announced = new HashMap<>();
         final Map<String, Set<Long>> foci = new HashMap<>();
+        final Map<String, Map<Long, Integer>> facades = new HashMap<>();
         final String dimension;
         ServerPlayer player;
         boolean fresh = true;
@@ -128,6 +129,9 @@ final class RemoteViewsImpl {
                 }
             }
             sendPending(server, player, viewer);
+            if ((now + player.getId()) % PLAN_INTERVAL == 0) {
+                FacadeSync.tick(server, player, viewer.sent, viewer.facades);
+            }
         }
         VIEWERS.keySet().retainAll(online);
         RemoteEntities.tick(server, online, now);

@@ -9,6 +9,10 @@ Inspired by [Immersive Portals](https://github.com/iPortalTeam/ImmersivePortalsM
 - Portals you can see through: the other dimension is rendered inside the portal.
 - Seamless travel: walk through a portal without a loading screen.
 - Nether portals of any shape: a lit obsidian frame becomes an immersive portal.
+- Portals of other mods: a Twilight Forest, Aether, Undergarden, Eternal Starlight or DivineRPG portal, among others, becomes
+  see-through when it is lit.
+- The Portal Helper block: a frame that opens a portal to any dimension, modded ones included.
+- Facades from Cable Facades show through portals.
 - `/ipr make` creates portals by command.
 - An API for other mods: create portals, listen to teleports, call methods on the other side of the connection.
 
@@ -32,7 +36,7 @@ repositories {
 }
 
 dependencies {
-    modImplementation("net.night:ipreforged-fabric-1.21.1:0.2.0-alpha.3")
+    modImplementation("net.night:ipreforged-fabric-1.21.1:0.3.0-alpha.1")
 }
 ```
 

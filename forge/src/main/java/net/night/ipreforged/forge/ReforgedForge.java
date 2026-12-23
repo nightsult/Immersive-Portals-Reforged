@@ -3,8 +3,11 @@ package net.night.ipreforged.forge;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.item.CreativeModeTabs;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.Block;
 import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.event.BuildCreativeModeTabContentsEvent;
 import net.minecraftforge.event.RegisterCommandsEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.server.ServerStoppedEvent;
@@ -55,7 +58,17 @@ public final class ReforgedForge {
         ReforgedContent.bindPortalType(portal);
         DeferredRegister<Block> blocks = DeferredRegister.create(Registries.BLOCK, Reforged.MOD_ID);
         RegistryObject<Block> portalLight = blocks.register(ReforgedContent.PORTAL_LIGHT, ReforgedContent::createPortalLight);
+        RegistryObject<Block> portalHelper = blocks.register(ReforgedContent.PORTAL_HELPER, ReforgedContent::createPortalHelper);
         blocks.register(modBus);
+        DeferredRegister<Item> items = DeferredRegister.create(Registries.ITEM, Reforged.MOD_ID);
+        RegistryObject<Item> helperItem = items.register(ReforgedContent.PORTAL_HELPER, ReforgedContent::createPortalHelperItem);
+        items.register(modBus);
+        ReforgedContent.bindPortalHelper(portalHelper, helperItem);
+        modBus.addListener(EventPriority.NORMAL, false, BuildCreativeModeTabContentsEvent.class, e -> {
+            if (e.getTabKey() == CreativeModeTabs.FUNCTIONAL_BLOCKS) {
+                e.accept(ReforgedContent.portalHelperItem());
+            }
+        });
         ReforgedContent.bindPortalLight(portalLight);
 
         IEventBus forgeBus = MinecraftForge.EVENT_BUS;

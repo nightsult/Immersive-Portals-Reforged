@@ -8,6 +8,8 @@ import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.item.CreativeModeTabs;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.Block;
 import net.night.ipreforged.Reforged;
 import net.night.ipreforged.bridge.Ids;
@@ -17,6 +19,11 @@ import net.night.ipreforged.net.CrossingPayload;
 import net.night.ipreforged.portal.PortalEntity;
 import net.night.ipreforged.rpc.RpcHandler;
 import net.night.ipreforged.server.ServerHooks;
+//? if >=26.1 {
+/*import net.fabricmc.fabric.api.creativetab.v1.CreativeModeTabEvents;
+*///?} else {
+import net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents;
+//?}
 //? if >=1.21 {
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.night.ipreforged.net.RemoteLevelPayload;
@@ -40,6 +47,19 @@ public final class ReforgedFabric implements ModInitializer {
         Block portalLight = Registry.register(BuiltInRegistries.BLOCK,
             Ids.make(ReforgedContent.PORTAL_LIGHT), ReforgedContent.createPortalLight());
         ReforgedContent.bindPortalLight(() -> portalLight);
+        Block portalHelper = Registry.register(BuiltInRegistries.BLOCK,
+            Ids.make(ReforgedContent.PORTAL_HELPER), ReforgedContent.createPortalHelper());
+        Item[] helperItem = new Item[1];
+        ReforgedContent.bindPortalHelper(() -> portalHelper, () -> helperItem[0]);
+        helperItem[0] = Registry.register(BuiltInRegistries.ITEM,
+            Ids.make(ReforgedContent.PORTAL_HELPER), ReforgedContent.createPortalHelperItem());
+        //? if >=26.1 {
+        /*CreativeModeTabEvents.modifyOutputEvent(CreativeModeTabs.FUNCTIONAL_BLOCKS)
+            .register(output -> output.accept(ReforgedContent.portalHelperItem()));
+        *///?} else {
+        ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.FUNCTIONAL_BLOCKS)
+            .register(entries -> entries.accept(ReforgedContent.portalHelperItem()));
+        //?}
 
         //? if >=1.21.2 {
         /*PayloadTypeRegistry.clientboundPlay().register(RemoteLevelPayload.TYPE, RemoteLevelPayload.CODEC);

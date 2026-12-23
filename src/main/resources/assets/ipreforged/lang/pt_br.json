@@ -1,5 +1,14 @@
 {
   "ipreforged.mod.name": "Immersive Portals Reforged",
   "block.ipreforged.portal_light": "Luz do Portal",
-  "entity.ipreforged.portal": "Portal"
+  "entity.ipreforged.portal": "Portal",
+  "block.ipreforged.portal_helper": "Auxiliar de Portal",
+  "message.ipreforged.helper.chosen": "Destino: %s (%s de %s). Acenda a moldura com pederneira",
+  "message.ipreforged.helper.choose_first": "Escolha um destino primeiro: clique no Auxiliar de Portal com a mão vazia",
+  "message.ipreforged.helper.no_frame": "Não há moldura fechada de Auxiliar de Portal aqui",
+  "message.ipreforged.helper.already_open": "Esta moldura já tem um portal",
+  "message.ipreforged.helper.opened": "Portal para %s aberto",
+  "message.ipreforged.helper.failed": "Não foi possível abrir o portal; veja o motivo no log",
+  "message.ipreforged.helper.nowhere": "Não há outra dimensão para onde ir",
+  "message.ipreforged.helper.disabled": "O Auxiliar de Portal está desligado neste servidor"
 }
