@@ -109,6 +109,10 @@ public final class TeleportHandler {
                 PortalSnapshot p = crossing.get().portal();
                 Reforged.LOG.atLevel(Reforged.DIAGNOSTICS ? org.slf4j.event.Level.INFO : org.slf4j.event.Level.DEBUG).log("Portal crossing: {} {} -> {} through {} ({} -> {})", entity.getName().getString(),
                     from, to, p.id(), p.dimension(), p.targetDimension());
+                if (level.getEntity(p.id()) instanceof PortalEntity portal && portal.spec() != null
+                    && BookPortals.thrown(level, portal.spec(), p, entity)) {
+                    continue;
+                }
                 Entity moved = teleport(server, entity, crossing.get().portal(), to, Convert.vec(entity.getDeltaMovement()),
                     now, false);
                 if (moved != null) {

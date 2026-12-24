@@ -5,6 +5,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -25,6 +26,7 @@ import net.night.ipreforged.core.frame.ScanLimits;
 import net.night.ipreforged.core.frame.BlockKind;
 import net.night.ipreforged.core.frame.BlockLookup;
 import net.night.ipreforged.portal.PortalEntity;
+import net.night.ipreforged.portal.PortalLightBlock;
 import net.night.ipreforged.portal.PortalGroups;
 
 import java.util.ArrayList;
@@ -96,6 +98,21 @@ public final class NetherPortalHandler {
             }
         }
         return filled;
+    }
+
+    /** Light placed while the terrain around it was still being generated can stay uncomputed, and is saved that way. */
+    public static void repairLight(ServerLevel level, PortalSnapshot portal) {
+        int dark = 0;
+        for (BlockPos pos : openingCells(portal)) {
+            if (level.isLoaded(pos) && level.getBlockState(pos).is(ReforgedContent.portalLight())
+                && level.getBrightness(LightLayer.BLOCK, pos) < PortalLightBlock.GLOW) {
+                level.getChunkSource().getLightEngine().checkBlock(pos);
+                dark++;
+            }
+        }
+        if (dark > 0) {
+            Reforged.LOG.info("The opening of portal {} was dark in {} place(s); its light is computed again", portal.id(), dark);
+        }
     }
 
     public static void clearLight(ServerLevel level, PortalSnapshot portal) {

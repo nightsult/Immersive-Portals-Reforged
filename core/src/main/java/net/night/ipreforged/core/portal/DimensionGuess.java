@@ -11,11 +11,19 @@ public final class DimensionGuess {
     private static final Set<String> NOISE = Set.of("portal", "portals", "block", "horizontal", "vertical", "flat", "the",
         "dimension", "dim", "custom", "world");
 
+    /** Blocks that belong to a portal without being one: frame corners, stand-ins used in structures. */
+    private static final Set<String> PARTS = Set.of("corner", "frame", "placeholder", "miniature");
+
     private DimensionGuess() {
     }
 
     /** Returns the dimension id, or null when no name or more than one fits. */
     public static String of(String block, Collection<String> dimensions) {
+        for (String word : path(block).split("[_/.-]")) {
+            if (PARTS.contains(word)) {
+                return null;
+            }
+        }
         String namespace = namespace(block);
         String name = core(path(block));
         List<String> own = new ArrayList<>();

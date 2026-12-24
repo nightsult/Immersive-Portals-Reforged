@@ -62,9 +62,10 @@ public final class FacadeStore {
         if (building != null) {
             return building;
         }
+        // Blocks already ask for this while they are registered, before the client exists.
         Minecraft mc = Minecraft.getInstance();
-        ClientLevel level = mc.level;
-        return mc.isSameThread() && level != null ? level.dimension() : null;
+        ClientLevel level = mc == null ? null : mc.level;
+        return level != null && mc.isSameThread() ? level.dimension() : null;
     }
 
     /** Runs a chunk build for a known level; a null level leaves the choice as it was. */
@@ -86,7 +87,8 @@ public final class FacadeStore {
 
     /** The integrated server's thread asks for this too when a player changes dimension: nothing to forget then. */
     public static void clear() {
-        if (Minecraft.getInstance().isSameThread()) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc != null && mc.isSameThread()) {
             BLOCKS.clear();
             CHUNKS.clear();
         }
@@ -183,7 +185,8 @@ public final class FacadeStore {
         }
 
         private Map<Object, Object> main() {
-            ClientLevel level = Minecraft.getInstance().level;
+            Minecraft mc = Minecraft.getInstance();
+            ClientLevel level = mc == null ? null : mc.level;
             Map<Object, Object> map = level == null ? null : all.get(level.dimension());
             return map == null ? Map.of() : map;
         }

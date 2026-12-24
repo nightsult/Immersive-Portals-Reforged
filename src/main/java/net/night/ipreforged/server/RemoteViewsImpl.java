@@ -2,6 +2,7 @@ package net.night.ipreforged.server;
 
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
+import net.minecraft.network.protocol.game.ClientboundBundlePacket;
 import net.minecraft.network.protocol.game.ClientboundForgetLevelChunkPacket;
 import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;
 import net.minecraft.server.MinecraftServer;
@@ -168,7 +169,11 @@ final class RemoteViewsImpl {
 
     @SuppressWarnings("unchecked")
     static void forward(ServerPlayer player, ServerLevel level, Packet<?> packet) {
-        if (RemotePacketPayload.supports(packet)) {
+        if (packet instanceof ClientboundBundlePacket bundle) {
+            for (Packet<?> part : bundle.subPackets()) {
+                forward(player, level, part);
+            }
+        } else if (RemotePacketPayload.supports(packet)) {
             send(player, Convert.dimensionId(level.dimension()), (Packet<ClientGamePacketListener>) packet);
         }
     }
@@ -378,6 +383,10 @@ final class RemoteViewsImpl {
                 if (chunk == null) {
                     continue;
                 }
+                // The game only notes block changes of ticking chunks: what changes before that would never be sent.
+                if (nearExit(viewer.foci.get(dim), key) && !ticking(level, chunk)) {
+                    continue;
+                }
                 if (!lightSettled(level, waits, key)) {
                     continue;
                 }
@@ -386,6 +395,26 @@ final class RemoteViewsImpl {
                 budget--;
             }
         }
+    }
+
+    private static boolean nearExit(Set<Long> foci, long key) {
+        if (foci != null) {
+            for (long focus : foci) {
+                if (Math.max(Math.abs(LoadPlan.keyX(focus) - LoadPlan.keyX(key)),
+                    Math.abs(LoadPlan.keyZ(focus) - LoadPlan.keyZ(key))) <= EXIT_AREA_RADIUS) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean ticking(ServerLevel level, LevelChunk chunk) {
+        //? if >=26.1 {
+        /*return level.getChunkSource().isPositionTicking(chunk.getPos().pack());
+        *///?} else {
+        return level.getChunkSource().isPositionTicking(chunk.getPos().toLong());
+        //?}
     }
 
     private static boolean lightSettled(ServerLevel level, Map<Long, CompletableFuture<?>> waits, long key) {
