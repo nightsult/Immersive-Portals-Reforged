@@ -36,4 +36,18 @@ class DimensionGuessTest {
         assertNull(DimensionGuess.of("somemod:portal", LEVELS));
         assertNull(DimensionGuess.of("somemod:end_portal", LEVELS));
     }
+
+    @Test
+    void tellsPortalsFromTheirParts() {
+        List<String> levels = List.of("minecraft:overworld", "eternal_tales:comets", "eternal_tales:ultimate_world",
+            "eternal_tales:gardens_of_eden", "eternal_tales:unahzaal_multiverse", "unearthed_journey:neogene",
+            "unearthed_journey:paleogene", "unearthed_journey:pleistocene");
+        assertEquals("eternal_tales:comets", DimensionGuess.of("eternal_tales:comets_portal", levels));
+        assertEquals("eternal_tales:ultimate_world", DimensionGuess.of("eternal_tales:ultimate_world_portal", levels));
+        assertEquals("eternal_tales:gardens_of_eden", DimensionGuess.of("eternal_tales:gardens_of_eden_portal", levels));
+        assertEquals("unearthed_journey:neogene", DimensionGuess.of("unearthed_journey:neogene_portal", levels));
+        assertNull(DimensionGuess.of("unearthed_journey:neogene_portal_corner", levels));
+        assertNull(DimensionGuess.of("eternal_tales:structure_placeholder_comets_portal", levels));
+        assertNull(DimensionGuess.of("twilightforest:twilight_portal_miniature_structure", LEVELS));
+    }
 }

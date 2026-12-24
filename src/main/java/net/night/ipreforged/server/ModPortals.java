@@ -79,6 +79,10 @@ public final class ModPortals {
     }
 
     private static final Set<Placed> PLACED = new LinkedHashSet<>();
+    /** Portals whose dimension does not exist yet: Infinite Dimensions creates it late, or only when a key is used. */
+    private static final Set<Placed> WAITING = new LinkedHashSet<>();
+    private static final int RETRY_TICKS = 20;
+    private static int ticks;
     private static volatile Map<Block, Rule> rules;
 
     private ModPortals() {
@@ -107,6 +111,10 @@ public final class ModPortals {
     public static void tick(MinecraftServer server) {
         List<Placed> batch;
         synchronized (PLACED) {
+            if (!WAITING.isEmpty() && ++ticks % RETRY_TICKS == 0) {
+                PLACED.addAll(WAITING);
+                WAITING.clear();
+            }
             if (PLACED.isEmpty()) {
                 return;
             }
@@ -127,12 +135,16 @@ public final class ModPortals {
     public static void reset() {
         synchronized (PLACED) {
             PLACED.clear();
+            WAITING.clear();
         }
         rules = null;
         PortalConfig.forget();
     }
 
     private static void adopt(MinecraftServer server, ServerLevel level, BlockPos pos) {
+        if (!level.hasChunkAt(pos)) {
+            return;
+        }
         BlockState state = level.getBlockState(pos);
         Map<Block, Rule> known = rules;
         Rule rule = known == null ? null : known.get(state.getBlock());
@@ -141,6 +153,12 @@ public final class ModPortals {
         }
         String id = blockId(state.getBlock());
         ServerLevel target = destination(server, level, pos, rule);
+        if (target == null && rule == STORED) {
+            synchronized (PLACED) {
+                WAITING.add(new Placed(level, pos));
+            }
+            return;
+        }
         if (target == null || target == level) {
             Reforged.LOG.debug("Leaving {} at {} alone: its destination is unknown", id, pos);
             return;

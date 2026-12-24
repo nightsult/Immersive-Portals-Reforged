@@ -15,6 +15,7 @@ public final class ServerHooks {
     }
 
     public static void onServerTickEnd(MinecraftServer server) {
+        PacketRoute.clear();
         ModPortals.tick(server);
         try (ProfiledSection ignored = Reforged.PROFILER.start("teleports")) {
             TeleportHandler.tick(server);

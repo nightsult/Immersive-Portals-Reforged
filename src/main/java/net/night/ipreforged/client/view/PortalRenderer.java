@@ -53,6 +53,7 @@ import org.joml.Matrix4fStack;
 /*import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.Util;
 import org.joml.Matrix3f;
+import net.night.ipreforged.mixin.client.LevelRendererStateAccessor;
 *///?}
 
 public final class PortalRenderer {
@@ -101,6 +102,7 @@ public final class PortalRenderer {
     *///?}
 
     private static void renderViews(Matrix4f viewMatrix, Matrix4f projection, float partialTick, Frustum frustum) {
+        DevSmokeTest.checkCameraMatrix(viewMatrix);
         DevSmokeTest.frameDrawn(Minecraft.getInstance());
         if (RenderViews.isRenderingPortalView() || LevelScope.active() || RendererCompat.viewsOff()) {
             return;

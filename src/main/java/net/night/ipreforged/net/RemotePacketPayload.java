@@ -1,5 +1,6 @@
 package net.night.ipreforged.net;
 
+import io.netty.buffer.ByteBuf;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
@@ -29,15 +30,18 @@ import net.night.ipreforged.bridge.Ids;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Supplier;
 //? if >=1.21 {
 import io.netty.buffer.Unpooled;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.network.protocol.game.ClientboundProjectilePowerPacket;
 //?} else {
 /*import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.protocol.game.ClientboundCustomPayloadPacket;
 import net.minecraft.network.protocol.game.ClientboundAddPlayerPacket;
 import net.minecraft.resources.ResourceLocation;
 
@@ -59,7 +63,7 @@ public record RemotePacketPayload(String dimension, Packet<ClientGamePacketListe
     private static final int BUNDLE = -1;
 
     //? if >=1.21 {
-    private record Kind<T extends Packet<ClientGamePacketListener>>(Class<T> type, StreamCodec<? super RegistryFriendlyByteBuf, T> codec) {
+    private record Kind<T extends Packet<?>>(Class<T> type, StreamCodec<? super RegistryFriendlyByteBuf, T> codec) {
     }
 
     private static final List<Kind<?>> KINDS = List.of(
@@ -93,7 +97,8 @@ public record RemotePacketPayload(String dimension, Packet<ClientGamePacketListe
         *///?} else {
         new Kind<>(ClientboundAddExperienceOrbPacket.class, ClientboundAddExperienceOrbPacket.STREAM_CODEC),
         //?}
-        new Kind<>(ClientboundProjectilePowerPacket.class, ClientboundProjectilePowerPacket.STREAM_CODEC));
+        new Kind<>(ClientboundProjectilePowerPacket.class, ClientboundProjectilePowerPacket.STREAM_CODEC),
+        new Kind<>(ClientboundCustomPayloadPacket.class, ClientboundCustomPayloadPacket.GAMEPLAY_STREAM_CODEC));
 
     public static final Type<RemotePacketPayload> TYPE = new Type<>(Ids.make("remote_packet"));
 
@@ -105,7 +110,7 @@ public record RemotePacketPayload(String dimension, Packet<ClientGamePacketListe
                 buf.writeByte(BUNDLE);
                 buf.writeVarInt(parts.size());
                 for (Packet<?> part : parts) {
-                    writePacket(buf, part);
+                    writePart(buf, () -> writePacket(buf, part));
                 }
             } else {
                 writePacket(buf, p.packet());
@@ -120,7 +125,7 @@ public record RemotePacketPayload(String dimension, Packet<ClientGamePacketListe
             int count = buf.readVarInt();
             List<Packet<?>> parts = new ArrayList<>();
             for (int i = 0; i < count; i++) {
-                parts.add(readPacket(buf, buf.readByte()));
+                parts.add(readPart(buf, () -> readPacket(buf, buf.readByte())));
             }
             return new RemotePacketPayload(dimension, bundle(parts));
         });
@@ -131,15 +136,16 @@ public record RemotePacketPayload(String dimension, Packet<ClientGamePacketListe
         encode(KINDS.get(kind), buf, packet);
     }
 
+    @SuppressWarnings("unchecked")
     private static Packet<ClientGamePacketListener> readPacket(RegistryFriendlyByteBuf buf, int kind) {
         if (kind < 0 || kind >= KINDS.size()) {
             throw new IllegalArgumentException("unknown remote packet kind " + kind);
         }
-        return KINDS.get(kind).codec().decode(buf);
+        return (Packet<ClientGamePacketListener>) KINDS.get(kind).codec().decode(buf);
     }
 
     @SuppressWarnings("unchecked")
-    private static <T extends Packet<ClientGamePacketListener>> void encode(Kind<T> kind, RegistryFriendlyByteBuf buf, Packet<?> packet) {
+    private static <T extends Packet<?>> void encode(Kind<T> kind, RegistryFriendlyByteBuf buf, Packet<?> packet) {
         kind.codec().encode(buf, (T) packet);
     }
 
@@ -191,7 +197,8 @@ public record RemotePacketPayload(String dimension, Packet<ClientGamePacketListe
         new Kind(ClientboundSetPassengersPacket.class, ClientboundSetPassengersPacket::new),
         new Kind(ClientboundSetEntityLinkPacket.class, ClientboundSetEntityLinkPacket::new),
         new Kind(ClientboundHurtAnimationPacket.class, ClientboundHurtAnimationPacket::new),
-        new Kind(ClientboundDamageEventPacket.class, ClientboundDamageEventPacket::new));
+        new Kind(ClientboundDamageEventPacket.class, ClientboundDamageEventPacket::new),
+        new Kind(ClientboundCustomPayloadPacket.class, ClientboundCustomPayloadPacket::new));
 
     public static final ResourceLocation ID = Ids.make("remote_packet");
 
@@ -202,7 +209,7 @@ public record RemotePacketPayload(String dimension, Packet<ClientGamePacketListe
             buf.writeByte(BUNDLE);
             buf.writeVarInt(parts.size());
             for (Packet<?> part : parts) {
-                writePacket(buf, part);
+                writePart(buf, () -> writePacket(buf, part));
             }
         } else {
             writePacket(buf, packet);
@@ -218,7 +225,7 @@ public record RemotePacketPayload(String dimension, Packet<ClientGamePacketListe
         int count = buf.readVarInt();
         List<Packet<?>> parts = new ArrayList<>();
         for (int i = 0; i < count; i++) {
-            parts.add(readPacket(buf, buf.readByte()));
+            parts.add(readPart(buf, () -> readPacket(buf, buf.readByte())));
         }
         return new RemotePacketPayload(dimension, bundle(parts));
     }
@@ -235,6 +242,30 @@ public record RemotePacketPayload(String dimension, Packet<ClientGamePacketListe
         return KINDS.get(kind).reader().apply(buf);
     }
     *///?}
+
+    /** Packets of other mods read to the end of the buffer: each part is told where it ends. */
+    private static void writePart(ByteBuf buf, Runnable writer) {
+        int start = buf.writerIndex();
+        buf.writeInt(0);
+        writer.run();
+        buf.setInt(start, buf.writerIndex() - start - Integer.BYTES);
+    }
+
+    private static <T> T readPart(ByteBuf buf, Supplier<T> reader) {
+        int length = buf.readInt();
+        if (length < 0 || length > buf.readableBytes()) {
+            throw new IllegalArgumentException("remote packet part of " + length + " bytes, " + buf.readableBytes() + " left");
+        }
+        int last = buf.writerIndex();
+        int end = buf.readerIndex() + length;
+        buf.writerIndex(end);
+        try {
+            return reader.get();
+        } finally {
+            buf.writerIndex(last);
+            buf.readerIndex(end);
+        }
+    }
 
     @SuppressWarnings({"unchecked", "rawtypes"})
     public static Packet<ClientGamePacketListener> bundle(List<? extends Packet<?>> packets) {

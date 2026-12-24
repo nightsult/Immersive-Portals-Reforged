@@ -155,6 +155,7 @@ public class PortalEntity extends Entity {
             }
             if (this.tickCount % 20 == 0 && keepsFrame() && level() instanceof ServerLevel server) {
                 if (NetherPortalHandler.frameIntact(server, snapshot())) {
+                    NetherPortalHandler.repairLight(server, snapshot());
                     NetherPortalHandler.fillLight(server, snapshot());
                 } else {
                     NetherPortalHandler.breakGate(server, spec.group());

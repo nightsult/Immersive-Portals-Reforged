@@ -10,6 +10,9 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
 import net.minecraft.core.SectionPos;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientGamePacketListener;
+import net.minecraft.network.protocol.game.ClientboundBundlePacket;
 import net.minecraft.network.protocol.game.ClientboundForgetLevelChunkPacket;
 import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;
 import net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket;
@@ -23,6 +26,7 @@ import net.night.ipreforged.bridge.ClientAccess;
 import net.night.ipreforged.bridge.Convert;
 import net.night.ipreforged.bridge.Ids;
 import net.night.ipreforged.client.LevelScope;
+import net.night.ipreforged.client.ModPayloads;
 import net.night.ipreforged.client.dev.FrameRecorder;
 import net.night.ipreforged.client.dev.CrossingStats;
 import net.night.ipreforged.compat.FarsightCompat;
@@ -46,6 +50,11 @@ import java.util.Deque;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+//? if >=1.21 {
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
+//?} else {
+/*import net.minecraft.network.protocol.game.ClientboundCustomPayloadPacket;
+*///?}
 //? if >=1.21.2 {
 /*import net.minecraft.client.Camera;
 import net.minecraft.client.renderer.Lightmap;
@@ -222,13 +231,27 @@ public final class RemoteLevelManager {
         }
         boolean direct = p.packet() instanceof ClientboundForgetLevelChunkPacket && FarsightCompat.unloadDirectly(true);
         try (LevelScope scope = own ? LevelScope.enterMain(mc) : world.scope()) {
-            p.packet().handle(mc.getConnection());
+            if (p.packet() instanceof ClientboundBundlePacket bundle) {
+                for (Packet<? super ClientGamePacketListener> part : bundle.subPackets()) {
+                    apply(mc, part);
+                }
+            } else {
+                apply(mc, p.packet());
+            }
         } catch (RuntimeException e) {
             Reforged.LOG.warn("Failed to apply remote packet for {}: {}", p.dimension(), e.toString());
         } finally {
             if (direct) {
                 FarsightCompat.unloadDirectly(false);
             }
+        }
+    }
+
+    private static void apply(Minecraft mc, Packet<? super ClientGamePacketListener> packet) {
+        if ((Object) packet instanceof ClientboundCustomPayloadPacket) {
+            ModPayloads.handle(mc, () -> packet.handle(mc.getConnection()));
+        } else {
+            packet.handle(mc.getConnection());
         }
     }
 

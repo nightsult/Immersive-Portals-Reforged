@@ -11,6 +11,7 @@ import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.network.NetworkEvent;
 import net.night.ipreforged.Reforged;
+import net.night.ipreforged.api.client.RenderViews;
 import net.night.ipreforged.bridge.Ids;
 import net.night.ipreforged.client.ClientRpc;
 import net.night.ipreforged.client.ClientHooks;
@@ -22,10 +23,13 @@ import net.night.ipreforged.net.RpcPayload;
 import net.night.ipreforged.net.RemoteLevelPayload;
 import net.night.ipreforged.net.RemotePacketPayload;
 import net.night.ipreforged.net.TravelPayload;
+import org.joml.Matrix4f;
 
 import java.io.IOException;
 
 final class ReforgedForgeClient {
+
+    private static final Matrix4f CAMERA_POSE = new Matrix4f();
 
     private ReforgedForgeClient() {
     }
@@ -52,8 +56,11 @@ final class ReforgedForgeClient {
             }
         });
         MinecraftForge.EVENT_BUS.addListener(EventPriority.NORMAL, false, RenderLevelStageEvent.class, e -> {
-            if (e.getStage() == RenderLevelStageEvent.Stage.AFTER_LEVEL) {
-                PortalRenderer.render(e.getPoseStack().last().pose(), e.getProjectionMatrix(), e.getPartialTick(), e.getFrustum());
+            // After the level, the event carries the projection's pose instead of the camera's.
+            if (e.getStage() == RenderLevelStageEvent.Stage.AFTER_ENTITIES && !RenderViews.isRenderingPortalView()) {
+                CAMERA_POSE.set(e.getPoseStack().last().pose());
+            } else if (e.getStage() == RenderLevelStageEvent.Stage.AFTER_LEVEL) {
+                PortalRenderer.render(CAMERA_POSE, e.getProjectionMatrix(), e.getPartialTick(), e.getFrustum());
             }
         });
     }
