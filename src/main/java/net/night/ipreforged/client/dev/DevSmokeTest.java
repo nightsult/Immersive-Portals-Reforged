@@ -133,6 +133,7 @@ public final class DevSmokeTest {
             return;
         }
         ticks++;
+        ApiTest.listen();
         if (++life % 100 == 0) {
             Runtime rt = Runtime.getRuntime();
             log("heartbeat (stage " + stage + ", heap " + ((rt.totalMemory() - rt.freeMemory()) >> 20) + "/"
@@ -462,6 +463,12 @@ public final class DevSmokeTest {
                 }
                 if (ticks > (PINGPONG ? 70 : 20)) {
                     RpcClientTest.finish();
+                    ApiTest.finish(switch (SCENARIO) {
+                        case "nether" -> List.of("created", "before minecraft:the_nether", "after minecraft:the_nether",
+                            "removed FRAME_BROKEN");
+                        case "true", "" -> List.of("created", "before minecraft:the_end", "after minecraft:the_end");
+                        default -> List.of();
+                    });
                     if (modPacketSent) {
                         ModPayloadTest.finish();
                     }

@@ -27,6 +27,12 @@ import java.util.UUID;
 public final class ApiImpl implements ReforgedApi, PortalService {
 
     @Override
+    public String version() {
+        return BuildVersion.VERSION;
+    }
+
+    @Override
+    @Deprecated
     public int apiVersion() {
         return API_VERSION;
     }

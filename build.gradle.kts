@@ -46,8 +46,33 @@ dependencies {
     if (!unobfuscated) "modCompileOnly"(nightlib) { isTransitive = false } else "compileOnly"(nightlib) { isTransitive = false }
 }
 
+// The API reports the version of the mod: ReforgedApi.VERSION comes from mod.version.
+val generateVersion = tasks.register("generateVersion") {
+    val modVersion = prop("mod.version")
+    val output = layout.buildDirectory.dir("generated/version")
+    inputs.property("version", modVersion)
+    outputs.dir(output)
+    doLast {
+        val file = output.get().file("net/night/ipreforged/impl/BuildVersion.java").asFile
+        file.parentFile.mkdirs()
+        file.writeText("""
+            package net.night.ipreforged.impl;
+
+            /** Written by the build from mod.version. */
+            public final class BuildVersion {
+
+                public static final String VERSION = "$modVersion";
+
+                private BuildVersion() {
+                }
+            }
+        """.trimIndent() + "\n")
+    }
+}
+
 sourceSets.main {
     java.srcDir(rootProject.file("core/src/main/java"))
+    java.srcDir(generateVersion)
 }
 
 java {
