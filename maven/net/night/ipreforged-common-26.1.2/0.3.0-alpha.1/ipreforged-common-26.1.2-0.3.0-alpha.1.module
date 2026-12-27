@@ -1,0 +1,80 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "net.night",
+    "module": "ipreforged-common-26.1.2",
+    "version": "0.3.0-alpha.1",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "9.9.1"
+    }
+  },
+  "variants": [
+    {
+      "name": "apiElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.version": 25,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-api"
+      },
+      "files": [
+        {
+          "name": "ipreforged-common-26.1.2-0.3.0-alpha.1-dev.jar",
+          "url": "ipreforged-common-26.1.2-0.3.0-alpha.1-dev.jar",
+          "size": 516648,
+          "sha512": "c4ec656705fe7d54a2e565b91e2a4b9a0c472a48b4bc597fa811ae45b04da6d8505e7500b54e96bc89c761d2c31f2ca752fdd381297703e68371a03963b2cbb7",
+          "sha256": "b3607340515f94e3d4e1d7644cb5bfbba31076a1a06e262507f4137e9f70f303",
+          "sha1": "627a4dd367d74b04fe05936a10b62b48ddfb5842",
+          "md5": "870012ec4541e91a036df85cb4b8faed"
+        }
+      ]
+    },
+    {
+      "name": "runtimeElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.version": 25,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "ipreforged-common-26.1.2-0.3.0-alpha.1-dev.jar",
+          "url": "ipreforged-common-26.1.2-0.3.0-alpha.1-dev.jar",
+          "size": 516648,
+          "sha512": "c4ec656705fe7d54a2e565b91e2a4b9a0c472a48b4bc597fa811ae45b04da6d8505e7500b54e96bc89c761d2c31f2ca752fdd381297703e68371a03963b2cbb7",
+          "sha256": "b3607340515f94e3d4e1d7644cb5bfbba31076a1a06e262507f4137e9f70f303",
+          "sha1": "627a4dd367d74b04fe05936a10b62b48ddfb5842",
+          "md5": "870012ec4541e91a036df85cb4b8faed"
+        }
+      ]
+    },
+    {
+      "name": "sourcesElements",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "ipreforged-common-26.1.2-0.3.0-alpha.1-sources.jar",
+          "url": "ipreforged-common-26.1.2-0.3.0-alpha.1-sources.jar",
+          "size": 239482,
+          "sha512": "82bdd0191b2982bf344e6943760f8f4c5ee3b4e78f8e0b3419eba3fb618d0e18069bb66dddca45c020842e74c54067be04ca853efc6de464c71cf86de8c8d8ee",
+          "sha256": "552f24a6e32bb0131756f7ab77124b69a8ff002162782fdedb968259253f5959",
+          "sha1": "fd08ae75f1b406592ade0a345e900dde9975b480",
+          "md5": "2d068b91921684546419ad5671e7ebd5"
+        }
+      ]
+    }
+  ]
+}
