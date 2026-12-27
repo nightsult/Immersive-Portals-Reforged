@@ -21,7 +21,6 @@ import net.night.ipreforged.core.plan.LoadPlan;
 import net.night.ipreforged.mixin.ChunkMapAccess;
 import net.night.ipreforged.mixin.TrackedEntityAccess;
 import net.night.ipreforged.net.RemotePacketPayload;
-import net.night.ipreforged.portal.PortalEntity;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -61,6 +60,7 @@ final class RemoteEntities {
     private RemoteEntities() {
     }
 
+    /** The way back is among these: it has to be there on the very frame the player arrives, not a round trip later. */
     static void scan(MinecraftServer server, ServerPlayer player, String ownDimension, Map<String, Set<Long>> sent,
                      Map<String, Set<Long>> foci, int viewBlocks) {
         UUID uuid = player.getUUID();
@@ -128,7 +128,7 @@ final class RemoteEntities {
 
     private static boolean visible(Entity entity, TrackedEntityAccess tracked, ServerPlayer player, Set<Long> chunks,
                                    Set<Long> foci, int viewBlocks, int margin) {
-        if (entity.isRemoved() || entity instanceof PortalEntity) {
+        if (entity.isRemoved()) {
             return false;
         }
         if (!chunks.contains(LoadPlan.key(entity.getBlockX() >> 4, entity.getBlockZ() >> 4))) {

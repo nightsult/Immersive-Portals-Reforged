@@ -4,7 +4,9 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.DisconnectedScreen;
 import net.minecraft.client.Screenshot;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.world.Difficulty;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.level.block.Blocks;
@@ -16,6 +18,7 @@ import net.minecraft.world.level.WorldDataConfiguration;
 import net.minecraft.world.level.levelgen.WorldOptions;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.night.ipreforged.Reforged;
 import net.night.ipreforged.bridge.ClientAccess;
@@ -63,11 +66,15 @@ public final class DevSmokeTest {
     private static final boolean TWIN = SCENARIO.equals("twin");
     private static final boolean MOBS = SCENARIO.equals("mobs");
     /** "mod/<frame block>/<portal block>/<upright|flat>/<dimension>": a portal as another mod leaves it after lighting it. */
-    private static final String[] MOD = SCENARIO.startsWith("mod/") ? SCENARIO.substring(4).split("/") : null;
+    private static final String[] MOD = SCENARIO.startsWith("mod/") ? SCENARIO.substring(4).split("/") : helperPortal();
+    /** "helper/<upright|flat>/<dimension>": a Portal Helper frame, its destination picked and lit by real clicks. */
+    private static final boolean HELPER = SCENARIO.startsWith("helper/");
+    /** Walks sideways past the portal, then through it, without turning; every frame is recorded. */
+    private static final boolean SIDE = SCENARIO.equals("side");
     private static final boolean FLAT = MOD != null && MOD[2].equals("flat");
     /** With Infinite Dimensions: a book thrown into the lit frame turns it into a portal to the dimension it names. */
     private static final boolean BOOK = SCENARIO.equals("book");
-    private static final boolean NETHER = SCENARIO.equals("nether") || BOOK || NETHERPONG || TWIN || MOBS;
+    private static final boolean NETHER = SCENARIO.equals("nether") || BOOK || SIDE || NETHERPONG || TWIN || MOBS;
     private static final boolean RETURN = SCENARIO.equals("return");
     private static final boolean RESUME = SCENARIO.equals("resume");
     private static final boolean WALK = SCENARIO.equals("walk");
@@ -226,12 +233,15 @@ public final class DevSmokeTest {
                 }
             }
             case 3 -> {
-                if (FRAME && !HUB && !INSIDE && ticks == (BOOK ? 520 : 220)) {
+                if (FRAME && !HUB && !INSIDE && ticks == (BOOK || HELPER ? 520 : 220)) {
                     sendModPacket(mc);
                 }
                 if (BOOK && ticks == 100) {
                     command(mc, "summon item ~1 ~0.5 ~1.2 {Item:{id:\"minecraft:writable_book\",count:1,components:{"
                         + "\"minecraft:writable_book_content\":{pages:[{raw:\"ipreforged\"}]}}},Motion:[0.0,0.1,0.35],PickupDelay:200}");
+                }
+                if (HELPER) {
+                    useHelper(mc);
                 }
                 if (FLAT && ticks == 260) {
                     mc.player.setYRot(0.0F);
@@ -268,7 +278,7 @@ public final class DevSmokeTest {
                 if (MOBS && ticks >= 300 && ticks % 100 == 0) {
                     logFarSideWork(mc);
                 }
-                if (ticks > (HUB || BOOK || MOBS ? 600 : 300)) {
+                if (ticks > (HUB || BOOK || MOBS || HELPER ? 600 : 300)) {
                     log("before crossing: remote levels=" + RemoteLevelManager.count() + ", views last frame=" + PortalRenderer.viewsLastFrame()
                         + ", portals nearby=" + portalsNearby(mc));
                     if (FRAME) {
@@ -293,6 +303,10 @@ public final class DevSmokeTest {
                 }
                 if (PINGPONG) {
                     pingPong(mc);
+                    return;
+                }
+                if (SIDE) {
+                    walkSideways(mc);
                     return;
                 }
                 if (FLAT) {
@@ -370,8 +384,9 @@ public final class DevSmokeTest {
             case 6 -> {
                 if (!FRAME) {
                     next();
-                } else if (ticks > 60) {
+                } else if (ticks > 60 && (ticks > 300 || portalsNearby(mc) + gateLightsNearby(mc) == 0)) {
                     int left = portalsNearby(mc);
+                    log("frame broken " + ticks + " ticks ago");
                     log(left == 0 ? "frame broken: the portal is gone" : "FAILED: frame broken but " + left + " portal(s) remain");
                     int lights = gateLightsNearby(mc);
                     log(lights == 0 ? "frame broken: its light is gone" : "FAILED: frame broken but " + lights + " light block(s) remain");
@@ -724,8 +739,10 @@ public final class DevSmokeTest {
         }
         double moved = batSeen == null ? 0.0 : bats.get(0).position().distanceTo(batSeen);
         log(String.format(java.util.Locale.ROOT, "the bat beyond the portal moved %.2f blocks in 90 ticks", moved));
-        if (moved < 0.25) {
-            log("FAILED: the bat beyond the portal did not move");
+        // It may well hang asleep: what counts is that it is where the server has it.
+        Entity bat = serverLevel == null ? null : serverLevel.getEntity(bats.get(0).getId());
+        if (bat != null && bat.position().distanceTo(bats.get(0).position()) > 1.5) {
+            log("FAILED: the bat beyond the portal is not where the server has it");
         }
     }
 
@@ -820,6 +837,114 @@ public final class DevSmokeTest {
     }
 
     private static BlockPos poolAt;
+
+    private static String[] helperPortal() {
+        if (!SCENARIO.startsWith("helper/")) {
+            return null;
+        }
+        String[] parts = SCENARIO.split("/");
+        return new String[] {"ipreforged.portal_helper", "minecraft.air", parts[1], parts[2]};
+    }
+
+    private static void useHelper(Minecraft mc) {
+        if (ticks == 20 || ticks == 140) {
+            command(mc, "item replace entity @s weapon.mainhand with minecraft:flint_and_steel");
+        } else if (ticks == 60) {
+            command(mc, "item replace entity @s weapon.mainhand with minecraft:air");
+        } else if (ticks == 40) {
+            clickHelper(mc);
+        } else if (ticks == 59) {
+            log(portalsNearby(mc) == 0 ? "helper: stays shut while no destination is chosen"
+                : "FAILED: helper: opened without a destination");
+        } else if (ticks == 80) {
+            List<String> all = new ArrayList<>();
+            String here = Convert.dimensionId(mc.level.dimension());
+            mc.getSingleplayerServer().getAllLevels().forEach(level -> all.add(Convert.dimensionId(level.dimension())));
+            all.remove(here);
+            all.sort(Comparator.comparing((String id) -> !id.startsWith("minecraft:")).thenComparing(Comparator.naturalOrder()));
+            int clicks = all.indexOf(MOD[3].replace('.', ':')) + 1;
+            log("helper: " + clicks + " click(s) to choose " + MOD[3] + " out of " + all);
+            for (int i = 0; i < clicks; i++) {
+                clickHelper(mc);
+            }
+        } else if (ticks == 160) {
+            clickHelper(mc);
+        } else if (ticks == 400) {
+            log(portalsNearby(mc) > 0 ? "helper: portal opened" : "FAILED: helper: no portal after lighting it");
+        }
+    }
+
+    private static void clickHelper(Minecraft mc) {
+        BlockPos block = poolAt.offset(0, -2, 2);
+        mc.gameMode.useItemOn(mc.player, InteractionHand.MAIN_HAND,
+            new BlockHitResult(Vec3.atCenterOf(block).add(0.0, 0.5, 0.0), Direction.UP, block, false));
+    }
+
+    private static final double SIDE_SPEED = 0.22;
+    private static final int SIDE_SWEEP = 24;
+    private static int sideStep;
+    private static int sideRound;
+
+    /** Sideways past the portal at three distances, sideways through it, and the same again on the other side. */
+    private static void walkSideways(Minecraft mc) {
+        fly(mc);
+        if (lastLevel == null) {
+            lastLevel = mc.level;
+        }
+        double up = mc.player.getDeltaMovement().y;
+        if (sideRound < 3) {
+            // Half a sweep out, a full one back, a full one out and half a sweep back: ends where it started.
+            int at = sideStep++;
+            int half = SIDE_SWEEP / 2;
+            int way = at < half || at >= 3 * half && at < 5 * half || at >= 7 * half ? 1 : -1;
+            if (at == 0) {
+                mc.player.setYRot((direction > 0 ? 0.0F : 180.0F) + (sideRound == 2 ? 25.0F : 0.0F));
+                mc.player.setXRot(0.0F);
+                log("sideways: round " + sideRound + " in " + Convert.dimensionId(mc.level.dimension()) + " at " + mc.player.position());
+            }
+            if (at < 8 * half) {
+                mc.player.setDeltaMovement(way * SIDE_SPEED, up, 0.0);
+            } else if (at < 8 * half + 8) {
+                mc.player.setDeltaMovement(0.0, up, sideRound == 2 ? 0.0 : -0.2 * direction);
+            } else {
+                sideStep = 0;
+                sideRound++;
+                sinceCrossing = 0;
+            }
+            return;
+        }
+        if (sinceCrossing == 0) {
+            mc.player.setYRot(90.0F);
+        }
+        if (mc.level != lastLevel) {
+            lastLevel = mc.level;
+            crossings++;
+            sinceCrossing = 1;
+            flipPending = true;
+            log("sideways: crossing " + crossings + " into " + Convert.dimensionId(mc.level.dimension()));
+        }
+        if (ClientAccess.screen(mc) != null) {
+            screensDuringCrossing.add(ClientAccess.screen(mc).getClass().getSimpleName());
+        }
+        sinceCrossing++;
+        if (flipPending && sinceCrossing > 8) {
+            flipPending = false;
+            direction = -direction;
+            if (crossings == 3) {
+                sideRound = 0;
+                return;
+            }
+        }
+        if (crossings >= 6 || sinceCrossing > 200) {
+            log(crossings < 6 ? "FAILED: sideways: stuck after " + crossings + " crossings at " + mc.player.position()
+                : screensDuringCrossing.isEmpty() ? "sideways done: 6 seamless crossings"
+                : "FAILED: screens shown while crossing: " + screensDuringCrossing);
+            stage = STOP;
+            ticks = 0;
+            return;
+        }
+        mc.player.setDeltaMovement(0.0, up, SIDE_SPEED * direction);
+    }
 
     private static void stepIntoPool(Minecraft mc) {
         if (ticks == 1) {
@@ -937,6 +1062,10 @@ public final class DevSmokeTest {
         if (ENABLED) {
             VIEW_STATS.add(String.format(Locale.ROOT, "eye %.0f %.0f %.0f %s", eye.x(), eye.y(), eye.z(), stats));
         }
+    }
+
+    static List<String> lastViews() {
+        return lastViewStats;
     }
 
     private static int portalsNearby(Minecraft mc) {

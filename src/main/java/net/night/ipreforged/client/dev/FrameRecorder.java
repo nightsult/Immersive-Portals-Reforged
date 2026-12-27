@@ -18,11 +18,12 @@ import java.util.Locale;
 
 public final class FrameRecorder {
 
-    private static final boolean ON = "strip".equals(System.getProperty("ipreforged.devtest", "false"));
-    private static final double NEAR_PORTAL = 1.5;
+    private static final boolean SIDE = "side".equals(System.getProperty("ipreforged.devtest", "false"));
+    private static final boolean ON = SIDE || "strip".equals(System.getProperty("ipreforged.devtest", "false"));
+    private static final double NEAR_PORTAL = SIDE ? 8.0 : 1.5;
     private static final int SHOTS_AFTER_SWITCH = 12;
     private static final int LINES_AFTER_SWITCH = 60;
-    private static final int MAX_SHOTS = 700;
+    private static final int MAX_SHOTS = SIDE ? 3000 : 700;
     private static final boolean SHOTS = !"0".equals(System.getenv("IPR_STRIP_SHOTS"));
 
     private static long frame;
@@ -70,7 +71,7 @@ public final class FrameRecorder {
         double nearest = Double.NaN;
         double best = Double.MAX_VALUE;
         Vec3D at = Convert.vec(eye);
-        for (PortalEntity portal : mc.level.getEntitiesOfClass(PortalEntity.class, new AABB(eye, eye).inflate(4.0))) {
+        for (PortalEntity portal : mc.level.getEntitiesOfClass(PortalEntity.class, new AABB(eye, eye).inflate(SIDE ? 8.0 : 4.0))) {
             PortalSnapshot s = portal.snapshot();
             if (s == null) {
                 continue;
@@ -100,6 +101,7 @@ public final class FrameRecorder {
         heldBefore = held;
         Reforged.LOG.info(String.format(Locale.ROOT,
             "[strip] frame %d (%s): %.1f ms from %tT.%<tL, %s, eye %.3f %.3f %.3f, look %.1f %.1f, portal plane %s, views %d%s, %s, "
+                + "through the portals " + DevSmokeTest.lastViews().toString().replace("%", "%%") + ", "
                 + "meshing held back %d (%d KB a section)%s",
             shown, afterSwitch ? "+" + sinceSwitch : "near", length / 1.0e6, began, Convert.dimensionId(mc.level.dimension()),
             eye.x, eye.y, eye.z, yaw, pitch, Double.isNaN(nearest) ? "-" : String.format(Locale.ROOT, "%.3f", nearest),

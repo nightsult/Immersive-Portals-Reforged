@@ -52,6 +52,7 @@
     "client.SharedCullingExtractorMixin",
     "client.SharedCullingGraphMixin",
     "client.SharedCullingMixin",
+    "client.SkyHorizonMixin",
     "client.TerrainGridExtractorMixin",
     "client.TerrainGridRendererMixin",
     "client.TerrainTaskCameraMixin",

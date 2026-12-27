@@ -313,7 +313,7 @@ public final class PortalRenderer {
         Camera mainCamera = ClientAccess.mainCamera(mc);
         boolean lendCamera = IrisCompat.shaderPackInUse();
         try {
-            try (LevelScope scope = world.scope()) {
+            try (LevelScope scope = world.scope(); ViewerLevel viewer = new ViewerLevel(camera.getEntity(), world.level())) {
                 if (lendCamera) {
                     ClientAccess.setMainCamera(mc, VIEW_CAMERA);
                 }
@@ -794,7 +794,7 @@ public final class PortalRenderer {
         LightmapAccess lightmaps = (LightmapAccess) mc.gameRenderer;
         Lightmap mainLightmap = lightmaps.ipreforged$lightmap();
         try {
-            try (LevelScope scope = world.scope()) {
+            try (LevelScope scope = world.scope(); ViewerLevel viewer = new ViewerLevel(camera.entity(), world.level())) {
                 ClientAccess.setMainTarget(mc, viewTarget);
                 RemoteLevelManager.Kit kit = world.kit();
                 lightingCamera = viewCamera;
