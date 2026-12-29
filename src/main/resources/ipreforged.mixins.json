@@ -22,6 +22,7 @@
   ],
   "client": [
     "client.AbstractClientPlayerAccessor",
+    "client.CameraPortalMixin",
     "client.ClientPacketListenerAccessor",
     "client.ChunkCompileLimiterMixin",
     "client.FacadeBakerMixin",

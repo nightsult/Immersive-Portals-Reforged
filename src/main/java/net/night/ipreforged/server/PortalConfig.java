@@ -36,6 +36,8 @@ public final class PortalConfig {
     }
 
     private static PortalConfig current;
+    /** A file that could not be read is the owner's to repair: it is never written over. */
+    private transient boolean unreadable;
 
     private PortalConfig() {
     }
@@ -59,7 +61,9 @@ public final class PortalConfig {
                 config = GSON.fromJson(reader, PortalConfig.class);
             } catch (IOException | RuntimeException e) {
                 Reforged.LOG.warn("Could not read {}; using the defaults", file, e);
-                return new PortalConfig();
+                PortalConfig defaults = new PortalConfig();
+                defaults.unreadable = true;
+                return defaults;
             }
         }
         if (config != null) {
@@ -67,15 +71,26 @@ public final class PortalConfig {
             return config;
         }
         config = new PortalConfig();
+        config.save();
+        return config;
+    }
+
+    /** Returns whether the settings are now in the file. */
+    synchronized boolean save() {
+        Path file = Platforms.get().configDir().resolve(Reforged.MOD_ID + ".json");
+        if (unreadable) {
+            return false;
+        }
         try {
             Files.createDirectories(file.getParent());
             try (Writer writer = Files.newBufferedWriter(file)) {
-                GSON.toJson(config, writer);
+                GSON.toJson(this, writer);
             }
+            return true;
         } catch (IOException e) {
             Reforged.LOG.warn("Could not write {}", file, e);
+            return false;
         }
-        return config;
     }
 
     private void fillGaps() {

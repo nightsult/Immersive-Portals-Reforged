@@ -83,6 +83,8 @@ java {
 tasks.withType<JavaCompile>().configureEach {
     options.release.set(javaVersion)
     options.encoding = "UTF-8"
+    // Classes that copy ReforgedApi.VERSION are missed by incremental compilation when the version changes.
+    options.isIncremental = false
 }
 
 tasks.processResources {

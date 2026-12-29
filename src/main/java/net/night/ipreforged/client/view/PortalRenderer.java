@@ -35,17 +35,18 @@ import net.night.ipreforged.core.plan.PortalSource;
 import net.night.ipreforged.core.plan.ViewPlanner;
 import net.night.ipreforged.core.portal.PortalFlags;
 import net.night.ipreforged.core.portal.PortalSnapshot;
+import net.night.ipreforged.core.portal.Traversal;
 import net.night.ipreforged.mixin.client.LightmapAccess;
 import net.night.ipreforged.mixin.client.MinecraftAccessor;
 import net.night.ipreforged.portal.PortalEntity;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
-import org.joml.Vector3f;
 import org.joml.Vector4f;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Consumer;
 //? if =1.21.1 {
 import net.minecraft.client.DeltaTracker;
 import org.joml.Matrix4fStack;
@@ -70,6 +71,7 @@ public final class PortalRenderer {
     private static int viewsLastFrame;
     private static boolean loggedFirstView;
     private static boolean loggedFirstCloseUp;
+    private static boolean loggedFirstFromBehind;
     private static long closeUps;
     //? if =1.21.1 {
     private static DeltaTracker frameDelta;
@@ -100,6 +102,22 @@ public final class PortalRenderer {
         renderViews(viewMatrix, projection, partialTick, frustum);
     }
     *///?}
+
+    /** Draws the player's level; with a portal between the player and the camera, only what lies beyond that portal. */
+    public static void drawLevel(Camera camera, Matrix4f view, Matrix4f projection, Consumer<Matrix4f> level) {
+        PortalSnapshot behind = CameraPortal.begin(camera, projection);
+        if (behind == null) {
+            level.accept(projection);
+            return;
+        }
+        Matrix4f clipped = CameraPortal.clipped(behind, camera, view, projection);
+        RenderSystem.setProjectionMatrix(clipped, VertexSorting.DISTANCE_TO_ORIGIN);
+        try {
+            level.accept(clipped);
+        } finally {
+            RenderSystem.setProjectionMatrix(projection, VertexSorting.DISTANCE_TO_ORIGIN);
+        }
+    }
 
     private static void renderViews(Matrix4f viewMatrix, Matrix4f projection, float partialTick, Frustum frustum) {
         DevSmokeTest.checkCameraMatrix(viewMatrix);
@@ -132,16 +150,22 @@ public final class PortalRenderer {
         }
         String dimension = Convert.dimensionId(mc.level.dimension());
         Vec3D eye = Convert.vec(camera.getPosition());
-        PortalSnapshot closeUp = NearPortalView.find(mc.level, mc.player, dimension, eye, projection, viewRotation);
+        PortalSnapshot behind = CameraPortal.current();
+        if (behind != null) {
+            projection = CameraPortal.projection();
+        }
+        PortalSnapshot closeUp = behind != null ? null
+            : NearPortalView.find(mc.level, mc.player, dimension, eye, projection, viewRotation);
         if (closeUp != null && renderCloseUp(mc, closeUp, camera, viewRotation, projection, partialTick)) {
             return;
         }
         ViewPlanner.Plan plan = ViewPlanner.plan(dimension, eye,
             box -> frustum == null || frustum.isVisible(Convert.box(box)),
             source(mc), PLAN,
-            p -> !p.targetDimension().equals(dimension) && !p.hasFlag(PortalFlags.MIRROR));
+            p -> !p.targetDimension().equals(dimension) && !p.hasFlag(PortalFlags.MIRROR)
+                && (behind == null || behind.plane().signedDistance(p.frame().origin()) > Traversal.SURFACE_TOLERANCE));
         viewsLastFrame = 0;
-        if (plan.roots().isEmpty()) {
+        if (plan.roots().isEmpty() && behind == null) {
             return;
         }
         ensureTarget(mc);
@@ -156,7 +180,7 @@ public final class PortalRenderer {
             try {
                 renderView(mc, world, portal, camera, viewRotation, projection, partialTick, NearPortalView.clipsAtExit(portal, eye));
                 if (open > 0.0F) {
-                    composite(mc, portal, camera, viewRotation, projection, open);
+                    composite(portal, camera, viewRotation, projection, open, viewTarget);
                     viewsLastFrame++;
                     if (!loggedFirstView) {
                         loggedFirstView = true;
@@ -168,7 +192,35 @@ public final class PortalRenderer {
                 Reforged.PROFILER.reportError("views", e);
             }
         }
+        if (behind != null) {
+            drawFromBehind(mc, behind, camera, viewRotation, projection, partialTick);
+        }
         restoreMainState(mc, camera, projection);
+    }
+
+    /** The camera is behind a portal: that side fills the screen, and what is drawn so far goes into the opening. */
+    private static void drawFromBehind(Minecraft mc, PortalSnapshot portal, Camera camera, Matrix4f mainView,
+                                       Matrix4f projection, float partialTick) {
+        RemoteLevelManager.RemoteWorld world = RemoteLevelManager.get(portal.targetDimension());
+        if (world == null) {
+            return;
+        }
+        world.kit().elect(portal.id(), false);
+        try {
+            renderView(mc, world, portal, camera, mainView, projection, partialTick, false);
+            viewTarget.bindWrite(true);
+            composite(portal, camera, mainView, projection, 1.0F, mc.getMainRenderTarget());
+            mc.getMainRenderTarget().bindWrite(true);
+            fullScreen();
+            viewsLastFrame++;
+            if (!loggedFirstFromBehind) {
+                loggedFirstFromBehind = true;
+                Reforged.LOG.info("Drawn from behind a portal (the camera is in {}, the player is not)", portal.targetDimension());
+            }
+        } catch (RuntimeException e) {
+            Reforged.LOG.error("Portal view rendering failed", e);
+            Reforged.PROFILER.reportError("views", e);
+        }
     }
 
     private static void restoreMainState(Minecraft mc, Camera camera, Matrix4f projection) {
@@ -284,19 +336,18 @@ public final class PortalRenderer {
 
         Quat r = warp.rotationPart(portal.frame().normal());
         Quaternionf portalRotation = new Quaternionf((float) r.x(), (float) r.y(), (float) r.z(), (float) r.w());
-        // The camera only knows yaw and pitch. In VR the head also rolls, and only the level's own matrix has that.
-        Quaternionf mainOrientation = mainView.getNormalizedRotation(new Quaternionf()).conjugate();
-        Quaternionf cameraRotation = portalRotation.mul(mainOrientation, new Quaternionf());
-        Quaternionf viewQuaternion = new Quaternionf(cameraRotation).conjugate();
-        Matrix4f viewRotation = new Matrix4f().rotation(viewQuaternion);
+        // The camera only knows yaw and pitch. In VR the head also rolls, and Iris moves the view as the player walks:
+        // only the level's own matrix has all of that.
+        Matrix4f viewRotation = viewThrough(mainView, portalRotation, warp.scale());
+        DevSmokeTest.checkAligned(portal, Convert.vec(camera.getPosition()), mainView, eye, viewRotation, projection);
         double[] look = LookAngles.throughWarp(warp, camera.getYRot(), camera.getXRot());
         VIEW_CAMERA.place(world.level(), camera.getEntity(), eye.x(), eye.y(), eye.z(), (float) look[0], (float) look[1], partialTick);
 
         Vec3D exitNormal = warp.applyDirection(portal.frame().normal());
         Vec3D keep = exitNormal.negate();
         float d = (float) -keep.dot(portal.exitOrigin().sub(eye));
-        Vector3f n = viewRotation.transformDirection(new Vector3f((float) keep.x(), (float) keep.y(), (float) keep.z()));
-        Matrix4f viewProjection = clipAtExit ? oblique(new Matrix4f(projection), new Vector4f(n.x, n.y, n.z, d))
+        Matrix4f viewProjection = clipAtExit ? oblique(new Matrix4f(projection),
+            CameraPortal.inView(viewRotation, new Vector4f((float) keep.x(), (float) keep.y(), (float) keep.z(), d)))
             : new Matrix4f(projection);
 
         RenderTarget mainTarget = mc.getMainRenderTarget();
@@ -342,7 +393,8 @@ public final class PortalRenderer {
                 RenderSystem.setProjectionMatrix(viewProjection, VertexSorting.DISTANCE_TO_ORIGIN);
                 RenderSystem.setInverseViewRotationMatrix(new Matrix3f(viewRotation).invert());
                 PoseStack viewPose = new PoseStack();
-                viewPose.mulPose(viewQuaternion);
+                viewPose.last().pose().set(viewRotation);
+                viewPose.last().normal().set(viewRotation);
                 world.renderer().prepareCullFrustum(viewPose, Convert.vec(eye), projection);
                 world.renderer().renderLevel(viewPose, partialTick, Util.getNanos(), false, VIEW_CAMERA, mc.gameRenderer,
                     mc.gameRenderer.lightTexture(), viewProjection);
@@ -375,8 +427,8 @@ public final class PortalRenderer {
         }
     }
 
-    private static void composite(Minecraft mc, PortalSnapshot portal, Camera camera, Matrix4f viewRotation, Matrix4f projection,
-                                  float open) {
+    private static void composite(PortalSnapshot portal, Camera camera, Matrix4f viewRotation, Matrix4f projection,
+                                  float open, RenderTarget shown) {
         RenderSystem.setProjectionMatrix(projection, VertexSorting.DISTANCE_TO_ORIGIN);
         //? if =1.21.1 {
         Matrix4fStack modelView = RenderSystem.getModelViewStack();
@@ -389,7 +441,7 @@ public final class PortalRenderer {
         *///?}
         RenderSystem.applyModelViewMatrix();
         RenderSystem.setShader(() -> portalShader);
-        RenderSystem.setShaderTexture(0, viewTarget.getColorTextureId());
+        RenderSystem.setShaderTexture(0, shown.getColorTextureId());
         RenderSystem.enableDepthTest();
         RenderSystem.depthFunc(GL_LEQUAL);
         RenderSystem.depthMask(true);
@@ -436,6 +488,12 @@ public final class PortalRenderer {
         /*modelView.popPose();
         *///?}
         RenderSystem.applyModelViewMatrix();
+    }
+
+    /** The main view turned by a portal. Any shift it has is in blocks of this side, which the far side may scale. */
+    private static Matrix4f viewThrough(Matrix4f mainView, Quaternionf portalRotation, double scale) {
+        Matrix4f view = new Matrix4f(mainView).rotate(new Quaternionf(portalRotation).conjugate());
+        return view.setTranslation(view.m30() * (float) scale, view.m31() * (float) scale, view.m32() * (float) scale);
     }
 
     static Matrix4f oblique(Matrix4f projection, Vector4f plane) {
@@ -520,6 +578,7 @@ import net.night.ipreforged.core.plan.PortalSource;
 import net.night.ipreforged.core.plan.ViewPlanner;
 import net.night.ipreforged.core.portal.PortalFlags;
 import net.night.ipreforged.core.portal.PortalSnapshot;
+import net.night.ipreforged.core.portal.Traversal;
 import net.night.ipreforged.mixin.client.GameRendererFogAccess;
 import net.night.ipreforged.mixin.client.LevelRendererStateAccessor;
 import net.night.ipreforged.mixin.client.LightmapAccess;
@@ -600,12 +659,14 @@ public final class PortalRenderer {
     private static boolean levelProjectionKnown;
     private static TextureTarget viewTarget;
     private static ProjectionMatrixBuffer viewProjectionBuffer;
+    private static ProjectionMatrixBuffer mainProjectionBuffer;
     private static GlobalSettingsUniform viewGlobals;
     private static CrossFrameResourcePool viewResources;
     private static int viewsLastFrame;
     private static boolean loggedFirstView;
     private static Camera lightingCamera;
     private static boolean loggedFirstCloseUp;
+    private static boolean loggedFirstFromBehind;
     private static long closeUps;
 
     private PortalRenderer() {
@@ -626,6 +687,31 @@ public final class PortalRenderer {
     public static void noteLevelProjection(Matrix4f projection) {
         LEVEL_PROJECTION.set(projection);
         levelProjectionKnown = true;
+    }
+
+    // Draws the player's level; with a portal between the player and the camera, only what lies beyond that portal.
+    public static void drawLevel(Camera camera, CameraRenderState mainState, Runnable level) {
+        PortalSnapshot behind = CameraPortal.begin(camera, LEVEL_PROJECTION);
+        if (behind == null) {
+            level.run();
+            return;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        ensureResources(mc);
+        Matrix4f clipped = CameraPortal.clipped(behind, camera, mainState.viewRotationMatrix, LEVEL_PROJECTION);
+        GpuBufferSlice savedProjection = RenderSystem.getProjectionMatrixBuffer();
+        ProjectionType savedType = RenderSystem.getProjectionType();
+        Matrix4f savedState = new Matrix4f(mainState.projectionMatrix);
+        RenderSystem.setProjectionMatrix(mainProjectionBuffer.getBuffer(clipped), ProjectionType.PERSPECTIVE);
+        mainState.projectionMatrix.set(clipped);
+        SodiumProjection.Saved lent = SodiumProjection.apply(mc.gameRenderer, clipped);
+        try {
+            level.run();
+        } finally {
+            SodiumProjection.restore(lent);
+            mainState.projectionMatrix.set(savedState);
+            RenderSystem.setProjectionMatrix(savedProjection, savedType);
+        }
     }
 
     public static void render(Camera camera, DeltaTracker delta, CameraRenderState mainState) {
@@ -657,7 +743,9 @@ public final class PortalRenderer {
         viewsLastFrame = 0;
 
         Matrix4f viewRotation = new Matrix4f(mainState.viewRotationMatrix);
-        PortalSnapshot closeUp = NearPortalView.find(mc.level, mc.player, dimension, eye, projection, viewRotation);
+        PortalSnapshot behind = CameraPortal.current();
+        PortalSnapshot closeUp = behind != null ? null
+            : NearPortalView.find(mc.level, mc.player, dimension, eye, projection, viewRotation);
         RemoteLevelManager.RemoteWorld closeUpWorld = closeUp == null ? null : RemoteLevelManager.get(closeUp.targetDimension());
         if (closeUpWorld != null && PortalOpenAnimation.openness(closeUp, closeUpWorld) >= 1.0F) {
             ensureResources(mc);
@@ -686,14 +774,18 @@ public final class PortalRenderer {
         ViewPlanner.Plan plan = ViewPlanner.plan(dimension, eye,
             box -> frustum == null || frustum.isVisible(Convert.box(box)),
             source(mc), PLAN,
-            p -> !p.targetDimension().equals(dimension) && !p.hasFlag(PortalFlags.MIRROR));
-        if (plan.roots().isEmpty()) {
+            p -> !p.targetDimension().equals(dimension) && !p.hasFlag(PortalFlags.MIRROR)
+                && (behind == null || behind.plane().signedDistance(p.frame().origin()) > Traversal.SURFACE_TOLERANCE));
+        if (plan.roots().isEmpty() && behind == null) {
             return;
         }
         ensureResources(mc);
         List<PortalSnapshot> views = new ArrayList<>(plan.roots().size());
         for (ViewPlanner.Node node : plan.roots()) {
             views.add(node.portal());
+        }
+        if (behind != null) {
+            views.add(behind);
         }
         TerrainGrids.assign(views, eye);
         for (ViewPlanner.Node node : plan.roots()) {
@@ -708,7 +800,7 @@ public final class PortalRenderer {
                 renderView(mc, world, world.kit().slot(slot), portal, camera, viewRotation, projection, delta, partialTick,
                     NearPortalView.clipsAtExit(portal, eye));
                 if (open > 0.0F) {
-                    composite(mc, portal, camera, viewRotation, open);
+                    composite(portal, camera, viewRotation, open, viewTarget, ClientAccess.mainTarget(mc));
                     viewsLastFrame++;
                     if (!loggedFirstView) {
                         loggedFirstView = true;
@@ -720,7 +812,34 @@ public final class PortalRenderer {
                 Reforged.PROFILER.reportError("views", e);
             }
         }
+        if (behind != null) {
+            drawFromBehind(mc, behind, camera, viewRotation, projection, delta, partialTick, drawn);
+        }
         endFrame(mc, camera, drawn);
+    }
+
+    // The camera is behind a portal: that side fills the screen, and what is drawn so far goes into the opening.
+    private static void drawFromBehind(Minecraft mc, PortalSnapshot portal, Camera camera, Matrix4f mainView,
+                                       Matrix4f projection, DeltaTracker delta, float partialTick,
+                                       Map<RemoteLevelManager.RemoteWorld, Integer> drawn) {
+        RemoteLevelManager.RemoteWorld world = RemoteLevelManager.get(portal.targetDimension());
+        if (world == null) {
+            return;
+        }
+        int slot = drawn.merge(world, 1, Integer::sum) - 1;
+        try {
+            renderView(mc, world, world.kit().slot(slot), portal, camera, mainView, projection, delta, partialTick, false);
+            composite(portal, camera, mainView, 1.0F, ClientAccess.mainTarget(mc), viewTarget);
+            fullScreen(mc);
+            viewsLastFrame++;
+            if (!loggedFirstFromBehind) {
+                loggedFirstFromBehind = true;
+                Reforged.LOG.info("Drawn from behind a portal (the camera is in {}, the player is not)", portal.targetDimension());
+            }
+        } catch (RuntimeException e) {
+            Reforged.LOG.error("Portal view rendering failed", e);
+            Reforged.PROFILER.reportError("views", e);
+        }
     }
 
     private static PortalSource source(Minecraft mc) {
@@ -740,6 +859,7 @@ public final class PortalRenderer {
     private static void ensureResources(Minecraft mc) {
         if (viewProjectionBuffer == null) {
             viewProjectionBuffer = new ProjectionMatrixBuffer("ipreforged portal view");
+            mainProjectionBuffer = new ProjectionMatrixBuffer("ipreforged level beyond a portal");
             viewGlobals = new GlobalSettingsUniform();
             viewResources = new CrossFrameResourcePool(3);
         }
@@ -764,23 +884,23 @@ public final class PortalRenderer {
 
         Quat r = warp.rotationPart(portal.frame().normal());
         Quaternionf portalRotation = new Quaternionf((float) r.x(), (float) r.y(), (float) r.z(), (float) r.w());
-        // The camera only knows yaw and pitch. In VR the head also rolls, and only the level's own matrix has that.
-        Quaternionf mainOrientation = mainView.getNormalizedRotation(new Quaternionf()).conjugate();
-        Quaternionf orientation = portalRotation.mul(mainOrientation, new Quaternionf());
-        Matrix4f viewRotation = new Matrix4f().rotation(new Quaternionf(orientation).conjugate());
+        // The camera only knows yaw and pitch. In VR the head also rolls, and Iris moves the view as the player walks:
+        // only the level's own matrix has all of that.
+        Matrix4f viewRotation = viewThrough(mainView, portalRotation, warp.scale());
 
         Vec3D exitNormal = warp.applyDirection(portal.frame().normal());
         Vec3D keep = exitNormal.negate();
         float d = (float) -keep.dot(portal.exitOrigin().sub(eye));
-        Vector3f n = viewRotation.transformDirection(new Vector3f((float) keep.x(), (float) keep.y(), (float) keep.z()));
-        Matrix4f viewProjection = clipAtExit ? oblique(new Matrix4f(projection), new Vector4f(n.x, n.y, n.z, d))
+        Matrix4f viewProjection = clipAtExit ? oblique(new Matrix4f(projection),
+            CameraPortal.inView(viewRotation, new Vector4f((float) keep.x(), (float) keep.y(), (float) keep.z(), d)))
             : new Matrix4f(projection);
 
+        DevSmokeTest.checkAligned(portal, Convert.vec(camera.position()), mainView, eye, viewRotation, projection);
         double[] look = LookAngles.throughWarp(warp, camera.yRot(), camera.xRot());
         ViewCamera viewCamera = slot.camera;
         FogRenderer fog = slot.fog;
         viewCamera.place(portal.id(), world.level(), camera.entity(), delta, eye.x(), eye.y(), eye.z(), (float) look[0],
-            (float) look[1], orientation, projection);
+            (float) look[1], viewRotation, projection);
 
         RenderTarget mainTarget = ClientAccess.mainTarget(mc);
         GpuBufferSlice savedProjection = RenderSystem.getProjectionMatrixBuffer();
@@ -891,7 +1011,8 @@ public final class PortalRenderer {
     }
 
     //? if >=26.3 {
-    /^private static void composite(Minecraft mc, PortalSnapshot portal, Camera camera, Matrix4f viewRotation, float open) {
+    /^private static void composite(PortalSnapshot portal, Camera camera, Matrix4f viewRotation, float open,
+                                  RenderTarget shown, RenderTarget into) {
         Vec3 cam = camera.position();
         double[] tris = portal.shape().triangles();
         Rect2D bounds = portal.shape().bounds();
@@ -909,14 +1030,13 @@ public final class PortalRenderer {
             GpuBufferSlice vertices = encoder.transientMemory().uploadGpu(vertexData, VERTEX_ALIGNMENT, GpuBuffer.USAGE_VERTEX);
             GpuBufferSlice transform = RenderSystem.getDynamicUniforms()
                 .writeTransform(viewRotation, new Vector4f(1.0F, 1.0F, 1.0F, 1.0F), new Vector3f(), new Matrix4f());
-            RenderTarget main = ClientAccess.mainTarget(mc);
             boolean clampedAlready = NearPortalView.clampDepth();
             try (RenderPass pass = encoder.createRenderPass(() -> "ipreforged portal view",
-                main.getColorTextureView(), Optional.empty(), main.getDepthTextureView(), OptionalDouble.empty())) {
+                into.getColorTextureView(), Optional.empty(), into.getDepthTextureView(), OptionalDouble.empty())) {
                 pass.setPipeline(RenderSystem.getCompiledPipeline(COMPOSITE));
                 RenderSystem.bindDefaultUniforms(pass);
                 pass.setUniform("DynamicTransforms", transform);
-                pass.setUniform("Sampler0", viewTarget.getColorTextureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+                pass.setUniform("Sampler0", shown.getColorTextureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
                 pass.setVertexBuffer(0, vertices);
                 pass.draw(vertexCount, 1, 0, 0);
             } finally {
@@ -937,7 +1057,8 @@ public final class PortalRenderer {
         }
     }
     ^///?} else {
-    private static void composite(Minecraft mc, PortalSnapshot portal, Camera camera, Matrix4f viewRotation, float open) {
+    private static void composite(PortalSnapshot portal, Camera camera, Matrix4f viewRotation, float open,
+                                  RenderTarget shown, RenderTarget into) {
         Vec3 cam = camera.position();
         double[] tris = portal.shape().triangles();
         Rect2D bounds = portal.shape().bounds();
@@ -952,14 +1073,13 @@ public final class PortalRenderer {
             GpuBuffer vertices = DefaultVertexFormat.POSITION.uploadImmediateVertexBuffer(mesh.vertexBuffer());
             GpuBufferSlice transform = RenderSystem.getDynamicUniforms()
                 .writeTransform(viewRotation, new Vector4f(1.0F, 1.0F, 1.0F, 1.0F), new Vector3f(), new Matrix4f());
-            RenderTarget main = ClientAccess.mainTarget(mc);
             boolean clampedAlready = NearPortalView.clampDepth();
             try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> "ipreforged portal view",
-                main.getColorTextureView(), OptionalInt.empty(), main.getDepthTextureView(), OptionalDouble.empty())) {
+                into.getColorTextureView(), OptionalInt.empty(), into.getDepthTextureView(), OptionalDouble.empty())) {
                 pass.setPipeline(COMPOSITE);
                 RenderSystem.bindDefaultUniforms(pass);
                 pass.setUniform("DynamicTransforms", transform);
-                pass.bindTexture("Sampler0", viewTarget.getColorTextureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+                pass.bindTexture("Sampler0", shown.getColorTextureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
                 pass.setVertexBuffer(0, vertices);
                 pass.draw(0, mesh.drawState().vertexCount());
             } finally {
@@ -999,6 +1119,12 @@ public final class PortalRenderer {
         }
         mc.getBlockEntityRenderDispatcher().prepare(camera.position());
         mc.getEntityRenderDispatcher().prepare(camera, mc.crosshairPickEntity);
+    }
+
+    // The main view turned by a portal. Any shift it has is in blocks of this side, which the far side may scale.
+    private static Matrix4f viewThrough(Matrix4f mainView, Quaternionf portalRotation, double scale) {
+        Matrix4f view = new Matrix4f(mainView).rotate(new Quaternionf(portalRotation).conjugate());
+        return view.setTranslation(view.m30() * (float) scale, view.m31() * (float) scale, view.m32() * (float) scale);
     }
 
     static Matrix4f oblique(Matrix4f projection, Vector4f plane) {

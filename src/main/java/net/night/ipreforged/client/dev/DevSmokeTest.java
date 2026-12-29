@@ -1,5 +1,6 @@
 package net.night.ipreforged.client.dev;
 
+import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.DisconnectedScreen;
 import net.minecraft.client.Screenshot;
@@ -36,6 +37,7 @@ import net.night.ipreforged.portal.PortalEntity;
 import net.night.ipreforged.server.NetherPortalHandler;
 import net.night.ipreforged.server.dev.ModPayloadSender;
 import org.joml.Matrix4f;
+import org.joml.Vector4f;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -66,15 +68,22 @@ public final class DevSmokeTest {
     private static final boolean TWIN = SCENARIO.equals("twin");
     private static final boolean MOBS = SCENARIO.equals("mobs");
     /** "mod/<frame block>/<portal block>/<upright|flat>/<dimension>": a portal as another mod leaves it after lighting it. */
-    private static final String[] MOD = SCENARIO.startsWith("mod/") ? SCENARIO.substring(4).split("/") : helperPortal();
+    private static final String[] MOD = SCENARIO.matches("(mod|convert|added)/.*")
+        ? SCENARIO.substring(SCENARIO.indexOf('/') + 1).split("/") : helperPortal();
+    /** "convert/..." with the same parts: the portal stands untouched until "/ipr convert" is used on it. */
+    private static final boolean CONVERT = SCENARIO.startsWith("convert/");
+    /** "added/..." with the same parts: "/ipr portals add" makes the block known before the portal is lit. */
+    private static final boolean ADDED = SCENARIO.startsWith("added/");
     /** "helper/<upright|flat>/<dimension>": a Portal Helper frame, its destination picked and lit by real clicks. */
     private static final boolean HELPER = SCENARIO.startsWith("helper/");
     /** Walks sideways past the portal, then through it, without turning; every frame is recorded. */
     private static final boolean SIDE = SCENARIO.equals("side");
+    /** Walks past the portal on foot, then goes through it with the camera behind the player and back with it in front. */
+    private static final boolean CAMERA = SCENARIO.equals("camera");
     private static final boolean FLAT = MOD != null && MOD[2].equals("flat");
     /** With Infinite Dimensions: a book thrown into the lit frame turns it into a portal to the dimension it names. */
     private static final boolean BOOK = SCENARIO.equals("book");
-    private static final boolean NETHER = SCENARIO.equals("nether") || BOOK || SIDE || NETHERPONG || TWIN || MOBS;
+    private static final boolean NETHER = SCENARIO.equals("nether") || BOOK || SIDE || CAMERA || NETHERPONG || TWIN || MOBS;
     private static final boolean RETURN = SCENARIO.equals("return");
     private static final boolean RESUME = SCENARIO.equals("resume");
     private static final boolean WALK = SCENARIO.equals("walk");
@@ -210,6 +219,9 @@ public final class DevSmokeTest {
                         command(mc, "fill ~-2 ~-3 ~-3 ~3 ~4 ~6 air");
                     }
                     if (MOD != null) {
+                        if (ADDED) {
+                            command(mc, "ipr portals add " + MOD[1].replace('.', ':') + " " + MOD[3].replace('.', ':'));
+                        }
                         buildModPortal(mc);
                     } else if (TWIN) {
                         BlockPos base = mc.player.blockPosition();
@@ -243,6 +255,12 @@ public final class DevSmokeTest {
                 }
                 if (HELPER) {
                     useHelper(mc);
+                }
+                if (CONVERT && ticks == 60) {
+                    log(portalsNearby(mc) == 0 ? "convert: the portal is still the game's own"
+                        : "FAILED: convert: the portal was taken over without being asked for");
+                    command(mc, "ipr convert" + (MOD[3].equals("minecraft.the_nether") ? "" : " " + MOD[3].replace('.', ':')));
+                    command(mc, "ipr portals list");
                 }
                 if (FLAT && ticks == 260) {
                     mc.player.setYRot(0.0F);
@@ -308,6 +326,10 @@ public final class DevSmokeTest {
                 }
                 if (SIDE) {
                     walkSideways(mc);
+                    return;
+                }
+                if (CAMERA) {
+                    walkWithCamera(mc);
                     return;
                 }
                 if (FLAT) {
@@ -459,6 +481,10 @@ public final class DevSmokeTest {
             }
             case 7 -> {
                 if (ticks == 1) {
+                    if (ADDED) {
+                        command(mc, "ipr portals list");
+                        command(mc, "ipr portals remove " + MOD[1].replace('.', ':'));
+                    }
                     command(mc, "nightlib info " + Reforged.MOD_ID);
                 }
                 if (ticks > (PINGPONG ? 70 : 20)) {
@@ -951,6 +977,110 @@ public final class DevSmokeTest {
             return;
         }
         mc.player.setDeltaMovement(0.0, up, SIDE_SPEED * direction);
+    }
+
+    private static int cameraStep;
+    private static double worstOffset;
+    private static double worstBob;
+
+    /** How far, in pixels, a point of the opening and the same point in the view behind it are apart on the screen. */
+    public static void checkAligned(PortalSnapshot portal, Vec3D eye, Matrix4f mainView, Vec3D farEye, Matrix4f farView,
+                                    Matrix4f projection) {
+        if (!ENABLED) {
+            return;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        Rect2D b = portal.shape().bounds();
+        for (int i = 0; i < 4; i++) {
+            Vec3D here = portal.frame().toWorld(i % 2 == 0 ? b.minU() : b.maxU(), i < 2 ? b.minV() : b.maxV(), 0.0);
+            Vector4f a = onScreen(here.sub(eye), mainView, projection);
+            Vector4f f = onScreen(portal.warp().applyPoint(here).sub(farEye), farView, projection);
+            if (a.w > 0.5F && Math.abs(a.x) < a.w && Math.abs(a.y) < a.w) {
+                worstOffset = Math.max(worstOffset, Math.hypot((a.x / a.w - f.x / f.w) * ClientAccess.mainTarget(mc).width / 2.0,
+                    (a.y / a.w - f.y / f.w) * ClientAccess.mainTarget(mc).height / 2.0));
+            }
+        }
+        worstBob = Math.max(worstBob, Math.hypot(mainView.m30(), mainView.m31()));
+    }
+
+    private static Vector4f onScreen(Vec3D offset, Matrix4f view, Matrix4f projection) {
+        Vector4f p = view.transform(new Vector4f((float) offset.x(), (float) offset.y(), (float) offset.z(), 1.0F));
+        return projection.transform(p);
+    }
+
+    private static void logAlignment(String when) {
+        log(String.format(Locale.ROOT, "%s%s: the view is at most %.2f pixels off its opening (bobbing in the camera matrix %.3f)",
+            worstOffset > 0.5 ? "FAILED: " : "", when, worstOffset, worstBob));
+        worstOffset = 0.0;
+        worstBob = 0.0;
+    }
+
+    private static void walkWithCamera(Minecraft mc) {
+        int at = cameraStep++;
+        if (at == 0) {
+            lastLevel = mc.level;
+            BlockPos base = mc.player.blockPosition();
+            for (PortalEntity portal : mc.level.getEntitiesOfClass(PortalEntity.class, mc.player.getBoundingBox().inflate(16.0))) {
+                PortalSnapshot s = portal.snapshot();
+                if (s != null && s.isInFront(Convert.vec(mc.player.getEyePosition()))) {
+                    int floor = (int) Math.floor(s.bounds().minY() + 0.01) - 1 - base.getY();
+                    command(mc, "fill " + at(base, -8, floor, -8) + " " + at(base, 9, floor, 1) + " stone");
+                    BlockPos exit = BlockPos.containing(s.exitOrigin().x(), s.exitOrigin().y(), s.exitOrigin().z());
+                    String in = "execute in " + s.targetDimension() + " run fill ";
+                    command(mc, in + at(exit, -4, -2, 1) + " " + at(exit, 4, 4, 12) + " air");
+                    command(mc, in + at(exit, -4, -3, 1) + " " + at(exit, 4, -3, 12) + " netherrack");
+                    // Right behind the exit, where the camera would be if it did not stay on this side.
+                    command(mc, in + at(exit, -4, -3, -6) + " " + at(exit, 4, 4, -1) + " netherrack");
+                    break;
+                }
+            }
+            mc.player.getAbilities().flying = false;
+            mc.player.onUpdateAbilities();
+        }
+        double up = mc.player.getDeltaMovement().y;
+        double x = 0.0;
+        double z = 0.0;
+        if (at < 40) {
+            z = at < 20 ? -0.2 : 0.0;
+        } else if (at < 160) {
+            x = (at - 40) / 30 % 4 == 0 || (at - 40) / 30 % 4 == 3 ? 0.2 : -0.2;
+            if (at == 41) {
+                worstOffset = 0.0;
+                worstBob = 0.0;
+            }
+        } else if (at == 160) {
+            logAlignment("walking past the portal");
+            shot(mc, "ipr-camera-0-walk.png");
+            mc.options.setCameraType(CameraType.THIRD_PERSON_BACK);
+            mc.player.setYRot(0.0F);
+        } else if (at < 290) {
+            z = 0.12;
+            if (at % 4 == 0) {
+                shot(mc, String.format(Locale.ROOT, "ipr-camera-1-back-%03d.png", at));
+            }
+        } else if (at == 290) {
+            logAlignment("camera behind the player");
+            log("camera: " + Convert.dimensionId(mc.level.dimension()) + " at " + mc.player.position());
+            mc.options.setCameraType(CameraType.THIRD_PERSON_FRONT);
+        } else if (at < 380) {
+            z = -0.12;
+            mc.player.setYRot(180.0F);
+            if (at % 4 == 0) {
+                shot(mc, String.format(Locale.ROOT, "ipr-camera-2-front-%03d.png", at));
+            }
+        } else {
+            logAlignment("camera in front of the player");
+            log("camera: " + Convert.dimensionId(mc.level.dimension()) + " at " + mc.player.position());
+            mc.options.setCameraType(CameraType.FIRST_PERSON);
+            stage = STOP;
+            ticks = 0;
+            return;
+        }
+        mc.player.setDeltaMovement(x, up, z);
+        if (mc.level != lastLevel) {
+            lastLevel = mc.level;
+            log("camera: step " + at + ", now in " + Convert.dimensionId(mc.level.dimension()));
+        }
     }
 
     private static void stepIntoPool(Minecraft mc) {

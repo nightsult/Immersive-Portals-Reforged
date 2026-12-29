@@ -14,6 +14,8 @@ Inspired by [Immersive Portals](https://github.com/iPortalTeam/ImmersivePortalsM
 - The Portal Helper block: a frame that opens a portal to any dimension, modded ones included.
 - Facades from Cable Facades show through portals.
 - `/ipr make` creates portals by command.
+- `/ipr convert` makes a portal that already stands see-through; `/ipr portals add` teaches the mod the
+  portals of another mod.
 - An API for other mods: create portals, listen to teleports, call methods on the other side of the connection.
 
 ## Versions
@@ -36,7 +38,7 @@ repositories {
 }
 
 dependencies {
-    modImplementation("net.night:ipreforged-fabric-1.21.1:0.3.0-alpha.1")
+    modImplementation("net.night:ipreforged-fabric-1.21.1:0.3.0-alpha.2")
 }
 ```
 

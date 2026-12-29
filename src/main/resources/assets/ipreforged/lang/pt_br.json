@@ -10,5 +10,19 @@
   "message.ipreforged.helper.opened": "Portal para %s aberto",
   "message.ipreforged.helper.failed": "Não foi possível abrir o portal; veja o motivo no log",
   "message.ipreforged.helper.nowhere": "Não há outra dimensão para onde ir",
-  "message.ipreforged.helper.disabled": "O Auxiliar de Portal está desligado neste servidor"
+  "message.ipreforged.helper.disabled": "O Auxiliar de Portal está desligado neste servidor",
+  "commands.ipreforged.convert.done": "Agora dá para ver através do portal",
+  "commands.ipreforged.convert.no_portal": "Nenhum portal do jogo ou de outro mod aqui. Olhe para um ou fique ao lado dele",
+  "commands.ipreforged.convert.no_destination": "Não se sabe para onde este portal leva. Diga a dimensão: /ipr convert <dimensão>",
+  "commands.ipreforged.convert.no_frame": "Este portal não tem uma moldura fechada em volta",
+  "commands.ipreforged.convert.already": "Já dá para ver através deste portal",
+  "commands.ipreforged.convert.failed": "Não foi possível converter o portal; o log diz o motivo",
+  "commands.ipreforged.portals.added": "Portais de %s agora ficam transparentes ao serem acesos: %s, e de volta para %s. Para um que já existe: /ipr convert",
+  "commands.ipreforged.portals.removed": "Portais de %s ficam como são a partir de agora",
+  "commands.ipreforged.portals.unknown_block": "O bloco %s não existe",
+  "commands.ipreforged.portals.same_dimension": "O portal precisa levar a outra dimensão",
+  "commands.ipreforged.portals.not_saved": "Isto só vale até o servidor parar: não foi possível gravar config/ipreforged.json",
+  "commands.ipreforged.portals.none": "Nenhum portal de outro mod fica transparente aqui",
+  "commands.ipreforged.portals.list": "Portais que ficam transparentes ao serem acesos (%s):",
+  "commands.ipreforged.portals.stored": "(guardado no portal)"
 }

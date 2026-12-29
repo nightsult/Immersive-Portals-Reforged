@@ -1,5 +1,15 @@
 package net.night.ipreforged.bridge;
 
+import com.mojang.brigadier.arguments.ArgumentType;
+import com.mojang.brigadier.context.CommandContext;
+import net.minecraft.core.registries.BuiltInRegistries;
+//? if >=1.21.11 {
+/*import net.minecraft.commands.arguments.IdentifierArgument;
+import net.minecraft.resources.Identifier;
+*///?} else {
+import net.minecraft.commands.arguments.ResourceLocationArgument;
+import net.minecraft.resources.ResourceLocation;
+//?}
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.server.level.ServerLevel;
@@ -19,6 +29,28 @@ import net.minecraft.world.level.portal.DimensionTransition;
 public final class Versioned {
 
     private Versioned() {
+    }
+
+    //? if >=1.21.11 {
+    /*public static ArgumentType<Identifier> idArgument() {
+        return IdentifierArgument.id();
+    }
+
+    public static String id(CommandContext<CommandSourceStack> ctx, String name) {
+        return IdentifierArgument.getId(ctx, name).toString();
+    }
+    *///?} else {
+    public static ArgumentType<ResourceLocation> idArgument() {
+        return ResourceLocationArgument.id();
+    }
+
+    public static String id(CommandContext<CommandSourceStack> ctx, String name) {
+        return ResourceLocationArgument.getId(ctx, name).toString();
+    }
+    //?}
+
+    public static boolean blockExists(String id) {
+        return !id.equals("minecraft:air") && BuiltInRegistries.BLOCK.containsKey(Ids.parse(id));
     }
 
     public static Predicate<CommandSourceStack> gamemasters() {

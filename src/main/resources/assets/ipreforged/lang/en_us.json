@@ -10,5 +10,19 @@
   "message.ipreforged.helper.opened": "Portal to %s opened",
   "message.ipreforged.helper.failed": "The portal could not be opened; the log says why",
   "message.ipreforged.helper.nowhere": "There is no other dimension to go to",
-  "message.ipreforged.helper.disabled": "The Portal Helper is turned off on this server"
+  "message.ipreforged.helper.disabled": "The Portal Helper is turned off on this server",
+  "commands.ipreforged.convert.done": "The portal is now see-through",
+  "commands.ipreforged.convert.no_portal": "No portal of the game or another mod here. Look at one, or stand next to it",
+  "commands.ipreforged.convert.no_destination": "It is not known where this portal leads. Name the dimension: /ipr convert <dimension>",
+  "commands.ipreforged.convert.no_frame": "This portal has no closed frame around it",
+  "commands.ipreforged.convert.already": "This portal is see-through already",
+  "commands.ipreforged.convert.failed": "The portal could not be converted; the log says why",
+  "commands.ipreforged.portals.added": "Portals of %s now become see-through when lit: %s, and back to %s. For one that already stands: /ipr convert",
+  "commands.ipreforged.portals.removed": "Portals of %s stay as they are from now on",
+  "commands.ipreforged.portals.unknown_block": "There is no block %s",
+  "commands.ipreforged.portals.same_dimension": "A portal must lead to another dimension",
+  "commands.ipreforged.portals.not_saved": "This only lasts until the server stops: config/ipreforged.json could not be written",
+  "commands.ipreforged.portals.none": "No portals of other mods become see-through here",
+  "commands.ipreforged.portals.list": "Portals that become see-through when lit (%s):",
+  "commands.ipreforged.portals.stored": "(stored in the portal)"
 }
